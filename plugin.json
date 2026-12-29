@@ -1,0 +1,771 @@
+{
+  "meta_data": {
+    "name": "ApiClay - API Connector, Web Scraping, and Client Apps",
+    "author": "ApiClay Team",
+    "support_email": "hello@apiclay.com",
+    "support_url": "https://apiclay.com/contact",
+    "privacy_policy_url": "https://apiclay.com/privacy",
+    "description": "Connect Bubble.io apps to 1,500+ REST APIs, URL extraction, Monitors, Websets, Catalog/Account/Pricing REST API, and Client Apps via 16 encrypted Server-Side Actions plus a browser-safe Client App element.",
+    "keywords": [
+      "apiclay",
+      "api connector",
+      "rest api",
+      "web scraping",
+      "html to markdown",
+      "url extraction",
+      "mcp",
+      "client apps",
+      "no-code"
+    ],
+    "categories": {
+      "0": "data (things)",
+      "1": "technical",
+      "2": "web scraping"
+    },
+    "link": "https://apiclay.com",
+    "license": "open_source",
+    "version": "1.0.0",
+    "ssa_node_version": 18
+  },
+  "plugin_keys": {
+    "ApiClay API Key": {
+      "type": "private",
+      "caption": "ApiClay API Key (apiclay_...)",
+      "description": "Server-side buyer API key from https://apiclay.com/dashboard/keys. Used only in Server-Side Actions; never sent to user browsers."
+    },
+    "ApiClay Base URL": {
+      "type": "public",
+      "caption": "ApiClay Gateway Base URL",
+      "default_value": "https://api.apiclay.com",
+      "description": "HTTPS ApiClay gateway origin (default https://api.apiclay.com)."
+    }
+  },
+  "server_actions": {
+    "search_apis": {
+      "display": "ApiClay - Search APIs",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/search_apis.js",
+      "endpoint": "https://api.apiclay.com/v1/catalog/search",
+      "fields": {
+        "query": {
+          "caption": "Search query",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "category": {
+          "caption": "Category",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "datasource_type": {
+          "caption": "Datasource type",
+          "editor": "Dropdown",
+          "options": [
+            "",
+            "swagger",
+            "mongodb",
+            "mysql",
+            "postgresql",
+            "file",
+            "excel/csv",
+            "airtable",
+            "custom_http_api",
+            "api_aggregator"
+          ],
+          "optional": true
+        },
+        "limit": {
+          "caption": "Max results",
+          "editor": "DynamicValue",
+          "value": "number",
+          "default_val": 20,
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "count": { "caption": "Result count", "value": "number" },
+        "results_json": { "caption": "Results JSON", "value": "text" },
+        "vendors": { "caption": "Vendor usernames", "value": "text", "is_list": true },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "describe_api": {
+      "display": "ApiClay - Describe API",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/describe_api.js",
+      "endpoint": "https://api.apiclay.com/v1/catalog/<vendor>",
+      "fields": {
+        "vendor": {
+          "caption": "Vendor username",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "vendor": { "caption": "Vendor", "value": "text" },
+        "title": { "caption": "API title", "value": "text" },
+        "call_path_prefix": { "caption": "Call path prefix", "value": "text" },
+        "routes_json": { "caption": "Routes JSON", "value": "text" },
+        "raw_json": { "caption": "Full description JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "call_api": {
+      "display": "ApiClay - Call API Route",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/call_api.js",
+      "endpoint": "https://api.apiclay.com/v1/api/<vendor>/<path>",
+      "fields": {
+        "vendor": {
+          "caption": "Vendor username",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "path": {
+          "caption": "Route path",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "method": {
+          "caption": "HTTP method",
+          "editor": "Dropdown",
+          "options": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+          "default_val": "GET"
+        },
+        "params_json": {
+          "caption": "Query/Body params (JSON)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "body_json": {
+          "caption": "Explicit JSON body",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "headers_json": {
+          "caption": "Custom headers (JSON)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "extract_path": {
+          "caption": "JSON path to extract",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "request_id": {
+          "caption": "Idempotency / Request ID",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "body_json": { "caption": "Response body", "value": "text" },
+        "extracted_value": { "caption": "Extracted value", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "call_api_mcp": {
+      "display": "ApiClay - Call API via MCP",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/call_api_mcp.js",
+      "endpoint": "https://api.apiclay.com/v1/mcp",
+      "mcp_tool": "apiclay_call_api",
+      "fields": {
+        "vendor": {
+          "caption": "Vendor username (or apiclay for extract)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "path": {
+          "caption": "Route path",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "method": {
+          "caption": "HTTP method",
+          "editor": "Dropdown",
+          "options": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+          "default_val": "GET"
+        },
+        "query_json": {
+          "caption": "Query params (JSON object)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "body_json": {
+          "caption": "JSON body (for non-GET)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "headers_json": {
+          "caption": "Public or X-ApiClay-* headers (JSON object)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "body_json": { "caption": "Response body", "value": "text" },
+        "content_type": { "caption": "Content-Type", "value": "text" },
+        "body_encoding": { "caption": "Body encoding", "value": "text" },
+        "truncated": { "caption": "Truncated", "value": "boolean" },
+        "request_id": { "caption": "Request ID", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "extract_url": {
+      "display": "ApiClay - Extract URL(s)",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/extract_url.js",
+      "endpoint": "https://api.apiclay.com/v1/api/apiclay/extract",
+      "fields": {
+        "url": {
+          "caption": "Target URL (single)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "urls_json": {
+          "caption": "Batch URLs (JSON array)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "output_mode": {
+          "caption": "Output format",
+          "editor": "Dropdown",
+          "options": ["page_json", "markdown", "json", "text", "links", "semantic_tree", "xhr_json"],
+          "default_val": "markdown"
+        },
+        "render_mode": {
+          "caption": "Render mode",
+          "editor": "Dropdown",
+          "options": ["auto", "static", "js"],
+          "default_val": "auto"
+        },
+        "html_selector": {
+          "caption": "CSS selector",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "proxy_config_json": {
+          "caption": "Proxy config JSON (X-Proxy-Config)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "default_val": "{\"apiclay\":\"residential\",\"country\":\"US\",\"cap_bytes\":2000000}",
+          "optional": false
+        },
+        "browser_engine": {
+          "caption": "Browser engine (optional, e.g. auto)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "wait_until": {
+          "caption": "Wait until (optional, e.g. load, networkidle0, done)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "eval_js": {
+          "caption": "Custom JS expression (X-ApiClay-Eval / eval_js)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "intercept_url": {
+          "caption": "Intercept URL pattern (X-ApiClay-Intercept-Url / intercept_url)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "extract_json": {
+          "caption": "Structured extract spec JSON (X-ApiClay-Extract / extract)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "content": { "caption": "Extracted content", "value": "text" },
+        "results_json": { "caption": "Structured results JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "list_client_apps": {
+      "display": "ApiClay - List Client Apps",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/list_client_apps.js",
+      "endpoint": "https://api.apiclay.com/v1/mcp",
+      "mcp_tool": "apiclay_client_apps_list",
+      "fields": {
+        "app_id": {
+          "caption": "Client App ID (optional, for single app detail)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "cursor": {
+          "caption": "Pagination cursor",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "count": { "caption": "App count", "value": "number" },
+        "apps_json": { "caption": "Client Apps JSON", "value": "text" },
+        "app_json": { "caption": "Single App JSON", "value": "text" },
+        "sdks_json": { "caption": "SDK snippets JSON", "value": "text" },
+        "calls_json": { "caption": "Allowed calls JSON", "value": "text" },
+        "next_cursor": { "caption": "Next cursor", "value": "text" },
+        "credits_left": { "caption": "Credits left", "value": "number" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "create_client_app": {
+      "display": "ApiClay - Create Client App",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/create_client_app.js",
+      "endpoint": "https://api.apiclay.com/v1/mcp",
+      "mcp_tool": "apiclay_client_app_create",
+      "fields": {
+        "request_id": {
+          "caption": "Idempotency Request ID (auto-generated if empty)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "name": {
+          "caption": "App name",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "platform": {
+          "caption": "Platform",
+          "editor": "Dropdown",
+          "options": ["web", "ios", "android"],
+          "default_val": "web"
+        },
+        "routes_json": {
+          "caption": "Allowed routes JSON array [{vendor, method, path}]",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "web_origins_json": {
+          "caption": "Allowed HTTPS origins JSON array (web only)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "app_id": { "caption": "Public Client App ID", "value": "text" },
+        "sdks_json": { "caption": "SDK snippets JSON", "value": "text" },
+        "calls_json": { "caption": "Allowed calls JSON", "value": "text" },
+        "dashboard_url": { "caption": "Dashboard URL", "value": "text" },
+        "credits_left": { "caption": "Credits left", "value": "number" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "add_client_app": {
+      "display": "ApiClay - Add Routes or Origins to Client App",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/add_client_app.js",
+      "endpoint": "https://api.apiclay.com/v1/mcp",
+      "mcp_tool": "apiclay_client_app_add",
+      "fields": {
+        "app_id": {
+          "caption": "Client App ID (app_...)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "routes_json": {
+          "caption": "Routes to add (JSON array)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "web_origins_json": {
+          "caption": "HTTPS origins to add (JSON array)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "app_id": { "caption": "Client App ID", "value": "text" },
+        "app_json": { "caption": "Updated App JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "update_client_app": {
+      "display": "ApiClay - Update Client App",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/update_client_app.js",
+      "endpoint": "https://api.apiclay.com/v1/mcp",
+      "mcp_tool": "apiclay_client_app_update",
+      "fields": {
+        "app_id": {
+          "caption": "Client App ID (app_...)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "paused": {
+          "caption": "Paused (true stops all calls)",
+          "editor": "DynamicValue",
+          "value": "boolean",
+          "optional": true
+        },
+        "remove_web_origins_json": {
+          "caption": "HTTPS origins to remove (JSON array)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "remove_routes_json": {
+          "caption": "Routes to remove (JSON array)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "local_calls_per_hour": {
+          "caption": "Localhost calls per hour (web only)",
+          "editor": "DynamicValue",
+          "value": "number",
+          "optional": true
+        },
+        "spend_alert_credits_per_day": {
+          "caption": "Daily spend alert threshold (credits)",
+          "editor": "DynamicValue",
+          "value": "number",
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "app_id": { "caption": "Client App ID", "value": "text" },
+        "paused": { "caption": "Paused state", "value": "boolean" },
+        "app_json": { "caption": "Updated App JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "call_client_app": {
+      "display": "ApiClay - Call Route as Client App (Test)",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/call_client_app.js",
+      "endpoint": "https://api.apiclay.com/v1/mcp",
+      "mcp_tool": "apiclay_client_app_call",
+      "fields": {
+        "app_id": {
+          "caption": "Client App ID (app_...)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "vendor": {
+          "caption": "Vendor username",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "path": {
+          "caption": "Route path",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false
+        },
+        "method": {
+          "caption": "HTTP method",
+          "editor": "Dropdown",
+          "options": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+          "default_val": "GET"
+        },
+        "query_json": {
+          "caption": "Query params (JSON object)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "body_json": {
+          "caption": "JSON body (for non-GET)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "body_json": { "caption": "Response body", "value": "text" },
+        "content_type": { "caption": "Content-Type", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "account_status": {
+      "display": "ApiClay - Account Status & Balance",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/account_status.js",
+      "endpoint": "https://api.apiclay.com/v1/account/status",
+      "fields": {
+        "tz": { "caption": "Timezone (optional, e.g. UTC)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "include_analytics": { "caption": "Include analytics", "editor": "DynamicValue", "value": "boolean", "optional": true }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "balance": { "caption": "Credit balance", "value": "number" },
+        "data_json": { "caption": "Account summary JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "pricing_catalog": {
+      "display": "ApiClay - Pricing & Proxy Catalog",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/pricing_catalog.js",
+      "endpoint": "https://api.apiclay.com/v1/pricing/catalog",
+      "fields": {},
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "catalog_json": { "caption": "Pricing catalog JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "manage_monitors": {
+      "display": "ApiClay - Manage Monitors",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/manage_monitors.js",
+      "endpoint": "https://api.apiclay.com/v1/monitors",
+      "fields": {
+        "operation": {
+          "caption": "Operation",
+          "editor": "Dropdown",
+          "options": ["list", "get", "create", "update", "delete", "run", "deliveries"],
+          "default_val": "list"
+        },
+        "monitor_id": { "caption": "Monitor ID (for get/update/delete/run/deliveries)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "payload_json": { "caption": "Monitor JSON body (for create/update)", "editor": "DynamicValue", "value": "text", "optional": true }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "monitor_id": { "caption": "Monitor ID", "value": "text" },
+        "result_json": { "caption": "Response JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "manage_websets": {
+      "display": "ApiClay - Manage Websets",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/manage_websets.js",
+      "endpoint": "https://api.apiclay.com/v1/websets",
+      "fields": {
+        "operation": {
+          "caption": "Operation",
+          "editor": "Dropdown",
+          "options": ["list", "get", "create", "rows", "export_jsonl", "export_csv", "pause", "resume", "cancel", "delete"],
+          "default_val": "list"
+        },
+        "webset_id": { "caption": "Webset ID", "editor": "DynamicValue", "value": "text", "optional": true },
+        "payload_json": { "caption": "Webset JSON body (for create)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "offset": { "caption": "Rows offset", "editor": "DynamicValue", "value": "number", "optional": true },
+        "limit": { "caption": "Rows limit", "editor": "DynamicValue", "value": "number", "optional": true },
+        "status_filter": { "caption": "Row status filter (optional)", "editor": "DynamicValue", "value": "text", "optional": true }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "webset_id": { "caption": "Webset ID", "value": "text" },
+        "result_json": { "caption": "Response JSON", "value": "text" },
+        "raw_content": { "caption": "Raw CSV/JSONL export content", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "import_spec": {
+      "display": "ApiClay - Import API Spec",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/import_spec.js",
+      "endpoint": "https://api.apiclay.com/v1/import",
+      "fields": {
+        "content": { "caption": "Pasted cURL/OpenAPI/Postman/HAR/Recorder text", "editor": "DynamicValue", "value": "text", "optional": false },
+        "kind": { "caption": "Spec kind", "editor": "Dropdown", "options": ["auto", "curl", "postman", "openapi", "har", "recorder"], "default_val": "auto", "optional": true }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "kind_detected": { "caption": "Detected spec kind", "value": "text" },
+        "drafts_json": { "caption": "Route drafts JSON", "value": "text" },
+        "raw_json": { "caption": "Full import response JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "create_api": {
+      "display": "ApiClay - Create API Listing",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/create_api.js",
+      "endpoint": "https://api.apiclay.com/v1/apis",
+      "fields": {
+        "payload_json": { "caption": "API listing JSON body", "editor": "DynamicValue", "value": "text", "optional": false },
+        "status": { "caption": "Visibility (public or private)", "editor": "Dropdown", "options": ["private", "public"], "default_val": "private" },
+        "is_active": { "caption": "Publish active (true) or save draft (false)", "editor": "DynamicValue", "value": "boolean", "optional": false }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "username": { "caption": "Created API vendor username", "value": "text" },
+        "result_json": { "caption": "Full API creation response JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    }
+  },
+  "elements": {
+    "apiclay_client_app": {
+      "display": "ApiClay Client App (Browser-Safe)",
+      "category": "visual elements",
+      "module": "actions/apiclay_client_app.js",
+      "uses_public_app_id": true,
+      "fields": {
+        "app_id": {
+          "caption": "Public Client App ID (app_...)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": false,
+          "description": "Public Web Client App ID from https://apiclay.com/dashboard/client-apps. NEVER enter a secret apiclay_* API key."
+        },
+        "route": {
+          "caption": "Initial route (optional)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "method": {
+          "caption": "Initial HTTP method",
+          "editor": "Dropdown",
+          "options": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+          "default_val": "GET"
+        },
+        "params_json": {
+          "caption": "Initial params (JSON)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "items_path": {
+          "caption": "Items JSON path",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "auto_load": {
+          "caption": "Auto-load on page mount",
+          "editor": "Checkbox",
+          "default_val": true
+        },
+        "app_version": {
+          "caption": "App version",
+          "editor": "DynamicValue",
+          "value": "text",
+          "default_val": "1.0.0",
+          "optional": true
+        }
+      },
+      "states": {
+        "data_json": { "caption": "Response JSON", "value": "text" },
+        "items_json": { "caption": "Extracted Items JSON", "value": "text" },
+        "is_loading": { "caption": "Is loading", "value": "boolean" },
+        "status": { "caption": "Status", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      },
+      "events": {
+        "data_loaded": { "caption": "ApiClay data loaded" },
+        "error_occurred": { "caption": "ApiClay error occurred" }
+      },
+      "actions": {
+        "call_route": {
+          "caption": "Call ApiClay Route (Client App)",
+          "fields": {
+            "route": { "caption": "Route (vendor/path)", "value": "text", "optional": false },
+            "method": { "caption": "Method", "value": "text", "default_val": "GET" },
+            "params_json": { "caption": "Params JSON", "value": "text", "optional": true },
+            "items_path": { "caption": "Items JSON path", "value": "text", "optional": true }
+          }
+        },
+        "extract_url": {
+          "caption": "Extract URL via Route (Client App)",
+          "description": "Calls a configured route using the Client App pass. Direct /v1/api/apiclay/extract is enforced by the gateway and typically requires the server-side extract_url SSA with your private ApiClay API Key.",
+          "fields": {
+            "route": { "caption": "Route (vendor/path)", "value": "text", "optional": false },
+            "method": { "caption": "Method", "value": "text", "default_val": "GET", "optional": true },
+            "url": { "caption": "URL", "value": "text", "optional": true },
+            "urls_json": { "caption": "URLs JSON array", "value": "text", "optional": true },
+            "items_path": { "caption": "Items JSON path", "value": "text", "optional": true }
+          }
+        }
+      }
+    }
+  }
+}

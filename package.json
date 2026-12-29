@@ -1,0 +1,68 @@
+{
+  "name": "@apiclay/bubble-plugin",
+  "version": "1.0.0",
+  "description": "ApiClay Bubble.io API connector and web scraping plugin: 16 Server-Side Actions covering REST gateway, URL extraction, ApiClay /v1/ REST API (Catalog, Monitors, Websets, Account/Pricing, Import/Create API), and MCP Client Apps plus a browser-safe Client App element.",
+  "type": "module",
+  "author": {
+    "name": "ApiClay Team",
+    "email": "hello@apiclay.com",
+    "url": "https://apiclay.com"
+  },
+  "homepage": "https://apiclay.com",
+  "bugs": {
+    "email": "hello@apiclay.com",
+    "url": "https://apiclay.com/contact"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/apiclay/apiclay-bubble.git"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@apiclay/web": "^1.0.3"
+  },
+  "exports": {
+    "./search_apis": "./actions/search_apis.js",
+    "./describe_api": "./actions/describe_api.js",
+    "./call_api": "./actions/call_api.js",
+    "./call_api_mcp": "./actions/call_api_mcp.js",
+    "./extract_url": "./actions/extract_url.js",
+    "./list_client_apps": "./actions/list_client_apps.js",
+    "./create_client_app": "./actions/create_client_app.js",
+    "./add_client_app": "./actions/add_client_app.js",
+    "./update_client_app": "./actions/update_client_app.js",
+    "./call_client_app": "./actions/call_client_app.js",
+    "./account_status": "./actions/account_status.js",
+    "./pricing_catalog": "./actions/pricing_catalog.js",
+    "./manage_monitors": "./actions/manage_monitors.js",
+    "./manage_websets": "./actions/manage_websets.js",
+    "./import_spec": "./actions/import_spec.js",
+    "./create_api": "./actions/create_api.js",
+    "./apiclay_client_app": "./actions/apiclay_client_app.js"
+  },
+  "files": [
+    "plugin.json",
+    "LICENSE",
+    "PRIVACY.md",
+    "README.md",
+    "actions/"
+  ],
+  "scripts": {
+    "test": "node --test ./test/*.test.js"
+  },
+  "keywords": [
+    "apiclay",
+    "bubble",
+    "bubble-plugin",
+    "bubble-api-connector",
+    "rest-api",
+    "web-scraping",
+    "html-to-markdown",
+    "mcp",
+    "client-apps",
+    "no-code"
+  ]
+}
