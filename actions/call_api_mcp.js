@@ -6,6 +6,7 @@
  */
 
 import {
+  assertNoBodyForGetHead,
   callMcpTool,
   parseOptionalJson,
   sanitizeHeaders,
@@ -35,12 +36,15 @@ export async function callApiMcp(properties = {}, context = {}) {
       if (Object.keys(query).length > 0) args.query = query;
     }
 
-    const rawBody = parseOptionalJson(properties.body_json, "body_json");
+    const rawBody = parseOptionalJson(properties.body_json, "Request body (JSON)");
     if (rawBody !== null) {
       if (typeof rawBody !== "object" || Array.isArray(rawBody)) {
-        throw new TypeError("body_json must be a JSON object");
+        throw new TypeError("Request body (JSON) must be a JSON object");
       }
-      args.body = rawBody;
+      assertNoBodyForGetHead(method, rawBody, "Request body (JSON)");
+      if (method !== "GET" && method !== "HEAD") {
+        args.body = rawBody;
+      }
     }
 
     const rawHeaders = parseOptionalJson(properties.headers_json, "headers_json");

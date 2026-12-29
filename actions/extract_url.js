@@ -7,11 +7,14 @@
  */
 
 import {
+  classifyApiError,
+  DEFAULT_EXTRACT_PROXY,
   getPluginApiKey,
   getPluginBaseUrl,
   parseNdjson,
   parseOptionalJson,
-  resolveFetch,
+  resolveProxyConfig,
+  runTimedFetch,
   validateBrowserEngine,
   validateHeaderValue,
 } from "./shared.js";
@@ -28,7 +31,6 @@ export async function extractUrl(properties = {}, context = {}) {
   try {
     const apiKey = getPluginApiKey(context);
     const baseUrl = getPluginBaseUrl(context);
-    const fetchImpl = resolveFetch(context);
 
     const outputMode = properties.output_mode !== undefined && properties.output_mode !== null && String(properties.output_mode).trim() !== ""
       ? String(properties.output_mode).trim()
@@ -40,17 +42,19 @@ export async function extractUrl(properties = {}, context = {}) {
       ? String(properties.wait_until).trim()
       : "";
     const cleanBrowserEngine = validateBrowserEngine(properties.browser_engine);
-    const extractSpec = parseOptionalJson(properties.extract_json ?? properties.extract, "extract_json");
+    const extractSpec = parseOptionalJson(properties.extract_json, "Structured extract spec (JSON)");
     if (extractSpec !== null && (typeof extractSpec !== "object" || Array.isArray(extractSpec))) {
-      throw new TypeError("extract_json must be a JSON object");
+      throw new TypeError("Structured extract spec (JSON) must be a JSON object");
     }
 
-    const proxyConfig = parseOptionalJson(properties.proxy_config_json, "proxy_config_json");
-    if (proxyConfig !== null && (typeof proxyConfig !== "object" || Array.isArray(proxyConfig))) {
-      throw new TypeError("proxy_config_json must be a JSON object");
-    }
+    const proxyConfig = resolveProxyConfig(
+      properties.proxy_config_json,
+      properties.use_own_proxy,
+      context,
+      DEFAULT_EXTRACT_PROXY
+    );
 
-    const urlsList = parseOptionalJson(properties.urls_json, "urls_json");
+    const urlsList = parseOptionalJson(properties.urls_json, "Batch URLs (JSON array)");
     if (Array.isArray(urlsList) && urlsList.length > 0) {
       const cleanUrls = urlsList.map(validateTargetUrl);
       const body = {
@@ -66,40 +70,50 @@ export async function extractUrl(properties = {}, context = {}) {
       if (properties.intercept_url) body.intercept_url = String(properties.intercept_url);
       if (extractSpec) body.extract = extractSpec;
 
-      const res = await fetchImpl(`${baseUrl}/v1/api/apiclay/extract`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
+      return await runTimedFetch(
+        context,
+        `${baseUrl}/v1/api/apiclay/extract`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify(body),
-      });
-      const rawText = typeof res.text === "function" ? await res.text() : "";
-      if (!res.ok) {
-        let parsedErr = null;
-        try {
-          parsedErr = rawText.trim().startsWith("{") ? JSON.parse(rawText) : null;
-        } catch {
-          parsedErr = null;
+        async (res) => {
+          const rawText = typeof res.text === "function" ? await res.text() : "";
+          const extractCost = String(res.headers?.get?.("x-apiclay-extract-cost") || "");
+          if (!res.ok) {
+            let parsedErr = null;
+            try {
+              parsedErr = rawText.trim().startsWith("{") ? JSON.parse(rawText) : null;
+            } catch {
+              parsedErr = null;
+            }
+            const classified = classifyApiError(res.status, parsedErr, rawText, { isCalledApi: false });
+            return {
+              ok: false,
+              status: res.status,
+              content: "",
+              results_json: "[]",
+              extract_cost: extractCost,
+              error_code: classified.code,
+              error_message: classified.message,
+            };
+          }
+          const lines = parseNdjson(rawText);
+          return {
+            ok: true,
+            status: res.status,
+            content: rawText,
+            results_json: JSON.stringify(lines),
+            extract_cost: extractCost,
+            error_code: "",
+            error_message: "",
+          };
         }
-        return {
-          ok: false,
-          status: res.status,
-          content: "",
-          results_json: "[]",
-          error_code: String(parsedErr?.code || (res.status === 402 ? "INSUFFICIENT_BALANCE" : "EXTRACT_ERROR")),
-          error_message: String(parsedErr?.message || `ApiClay extract returned HTTP ${res.status}`),
-        };
-      }
-      const lines = parseNdjson(rawText);
-      return {
-        ok: true,
-        status: res.status,
-        content: rawText,
-        results_json: JSON.stringify(lines),
-        error_code: "",
-        error_message: "",
-      };
+      );
     }
 
     const cleanUrl = validateTargetUrl(properties.url);
@@ -116,49 +130,67 @@ export async function extractUrl(properties = {}, context = {}) {
     if (properties.intercept_url) headers["X-ApiClay-Intercept-Url"] = validateHeaderValue(properties.intercept_url, "X-ApiClay-Intercept-Url");
     if (extractSpec) headers["X-ApiClay-Extract"] = validateHeaderValue(JSON.stringify(extractSpec), "X-ApiClay-Extract");
 
-    const res = await fetchImpl(`${baseUrl}/v1/api/apiclay/extract?url=${encodeURIComponent(cleanUrl)}`, {
-      method: "GET",
-      headers,
-    });
-    const rawText = typeof res.text === "function" ? await res.text() : "";
-    if (!res.ok) {
-      let parsedErr = null;
-      try {
-        parsedErr = rawText.trim().startsWith("{") ? JSON.parse(rawText) : null;
-      } catch {
-        parsedErr = null;
+    return await runTimedFetch(
+      context,
+      `${baseUrl}/v1/api/apiclay/extract?url=${encodeURIComponent(cleanUrl)}`,
+      {
+        method: "GET",
+        headers,
+      },
+      async (res) => {
+        const rawText = typeof res.text === "function" ? await res.text() : "";
+        const extractCost = String(res.headers?.get?.("x-apiclay-extract-cost") || "");
+        if (!res.ok) {
+          let parsedErr = null;
+          try {
+            parsedErr = rawText.trim().startsWith("{") ? JSON.parse(rawText) : null;
+          } catch {
+            parsedErr = null;
+          }
+          const classified = classifyApiError(res.status, parsedErr, rawText, { isCalledApi: false });
+          return {
+            ok: false,
+            status: res.status,
+            content: "",
+            results_json: "{}",
+            extract_cost: extractCost,
+            error_code: classified.code,
+            error_message: classified.message,
+          };
+        }
+
+        let resultsJson = "";
+        const ct = String(res.headers?.get?.("content-type") || "").toLowerCase();
+        if (ct.includes("json") && rawText.trim()) {
+          try {
+            JSON.parse(rawText);
+            resultsJson = rawText;
+          } catch {
+            resultsJson = JSON.stringify({ url: cleanUrl, output_mode: outputMode, content: rawText });
+          }
+        } else {
+          resultsJson = JSON.stringify({ url: cleanUrl, output_mode: outputMode, content: rawText });
+        }
+
+        return {
+          ok: true,
+          status: res.status,
+          content: rawText,
+          results_json: resultsJson,
+          extract_cost: extractCost,
+          error_code: "",
+          error_message: "",
+        };
       }
-      return {
-        ok: false,
-        status: res.status,
-        content: "",
-        results_json: "{}",
-        error_code: String(parsedErr?.code || (res.status === 402 ? "INSUFFICIENT_BALANCE" : "EXTRACT_ERROR")),
-        error_message: String(parsedErr?.message || `ApiClay extract returned HTTP ${res.status}`),
-      };
-    }
-
-    let resultsJson = rawText;
-    const ct = String(res.headers?.get?.("content-type") || "").toLowerCase();
-    if (!ct.includes("json")) {
-      resultsJson = JSON.stringify({ url: cleanUrl, output_mode: outputMode, content: rawText });
-    }
-
-    return {
-      ok: true,
-      status: res.status,
-      content: rawText,
-      results_json: resultsJson,
-      error_code: "",
-      error_message: "",
-    };
+    );
   } catch (err) {
     return {
       ok: false,
-      status: 0,
+      status: Number(err?.status || 0),
       content: "",
       results_json: "{}",
-      error_code: "INVALID_INPUT",
+      extract_cost: "",
+      error_code: err?.code === "REQUEST_TIMEOUT" || err?.code === "REDIRECT_BLOCKED" ? err.code : "INVALID_INPUT",
       error_message: err?.message || "Failed to extract URL with ApiClay",
     };
   }

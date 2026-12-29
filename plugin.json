@@ -5,7 +5,7 @@
     "support_email": "hello@apiclay.com",
     "support_url": "https://apiclay.com/contact",
     "privacy_policy_url": "https://apiclay.com/privacy",
-    "description": "Connect Bubble.io apps to 1,500+ REST APIs, URL extraction, Monitors, Websets, Catalog/Account/Pricing REST API, and Client Apps via 16 encrypted Server-Side Actions plus a browser-safe Client App element.",
+    "description": "Connect Bubble.io apps to 1,500+ REST APIs, URL extraction, Monitors, Websets, Automations, Async Runs, Catalog/Account/Pricing REST API, and Client Apps via 18 encrypted Server-Side Actions plus a browser-safe Client App element.",
     "keywords": [
       "apiclay",
       "api connector",
@@ -33,11 +33,20 @@
       "caption": "ApiClay API Key (apiclay_...)",
       "description": "Server-side buyer API key from https://apiclay.com/dashboard/keys. Used only in Server-Side Actions; never sent to user browsers."
     },
-    "ApiClay Base URL": {
-      "type": "public",
-      "caption": "ApiClay Gateway Base URL",
-      "default_value": "https://api.apiclay.com",
-      "description": "HTTPS ApiClay gateway origin (default https://api.apiclay.com)."
+    "ApiClay Proxy Host": {
+      "type": "private",
+      "caption": "Own Proxy Host:Port (optional)",
+      "description": "Optional private host:port for your own proxy (for example brd.superproxy.io:22225). Used only when Use saved own proxy credentials is enabled on call_api or extract_url."
+    },
+    "ApiClay Proxy Username": {
+      "type": "private",
+      "caption": "Own Proxy Username (optional)",
+      "description": "Optional private username for your own proxy. Never sent to user browsers."
+    },
+    "ApiClay Proxy Password": {
+      "type": "private",
+      "caption": "Own Proxy Password (optional)",
+      "description": "Optional private password for your own proxy. Never sent to user browsers."
     }
   },
   "server_actions": {
@@ -173,6 +182,42 @@
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
+        },
+        "html_mode": {
+          "caption": "HTML transform (optional)",
+          "editor": "Dropdown",
+          "options": ["", "markdown", "json", "text", "links", "semantic_tree", "page_json", "xhr_json", "screenshot", "screenshot_full", "pdf"],
+          "optional": true
+        },
+        "render_mode": {
+          "caption": "Page rendering (optional)",
+          "editor": "Dropdown",
+          "options": ["", "auto", "static", "js"],
+          "optional": true
+        },
+        "html_selector": {
+          "caption": "CSS selector (optional)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "async_mode": {
+          "caption": "Run in background (async; recommended for slow calls near Bubble's 30s limit)",
+          "editor": "DynamicValue",
+          "value": "boolean",
+          "optional": true
+        },
+        "proxy_config_json": {
+          "caption": "Proxy settings JSON (optional)",
+          "editor": "DynamicValue",
+          "value": "text",
+          "optional": true
+        },
+        "use_own_proxy": {
+          "caption": "Use saved own proxy credentials (optional)",
+          "editor": "DynamicValue",
+          "value": "boolean",
+          "optional": true
         }
       },
       "return_values": {
@@ -180,6 +225,9 @@
         "status": { "caption": "HTTP status", "value": "number" },
         "body_json": { "caption": "Response body", "value": "text" },
         "extracted_value": { "caption": "Extracted value", "value": "text" },
+        "content_type": { "caption": "Response content type", "value": "text" },
+        "is_binary": { "caption": "Is binary file", "value": "boolean" },
+        "file_base64": { "caption": "Binary file (Base64)", "value": "text" },
         "error_code": { "caption": "Error code", "value": "text" },
         "error_message": { "caption": "Error message", "value": "text" }
       }
@@ -223,7 +271,7 @@
           "optional": true
         },
         "headers_json": {
-          "caption": "Public or X-ApiClay-* headers (JSON object)",
+          "caption": "Custom headers JSON (optional)",
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
@@ -279,11 +327,17 @@
           "optional": true
         },
         "proxy_config_json": {
-          "caption": "Proxy config JSON (X-Proxy-Config)",
+          "caption": "Proxy settings JSON (optional; defaults to US residential)",
           "editor": "DynamicValue",
           "value": "text",
           "default_val": "{\"apiclay\":\"residential\",\"country\":\"US\",\"cap_bytes\":2000000}",
-          "optional": false
+          "optional": true
+        },
+        "use_own_proxy": {
+          "caption": "Use saved own proxy credentials (optional)",
+          "editor": "DynamicValue",
+          "value": "boolean",
+          "optional": true
         },
         "browser_engine": {
           "caption": "Browser engine (optional, e.g. auto)",
@@ -292,25 +346,25 @@
           "optional": true
         },
         "wait_until": {
-          "caption": "Wait until (optional, e.g. load, networkidle0, done)",
+          "caption": "Wait until page event (optional, e.g. load, networkidle0, done)",
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
         },
         "eval_js": {
-          "caption": "Custom JS expression (X-ApiClay-Eval / eval_js)",
+          "caption": "Run JavaScript on page (optional)",
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
         },
         "intercept_url": {
-          "caption": "Intercept URL pattern (X-ApiClay-Intercept-Url / intercept_url)",
+          "caption": "Capture matching XHR/fetch URL (optional)",
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
         },
         "extract_json": {
-          "caption": "Structured extract spec JSON (X-ApiClay-Extract / extract)",
+          "caption": "Structured extraction rules JSON (optional)",
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
@@ -321,6 +375,7 @@
         "status": { "caption": "HTTP status", "value": "number" },
         "content": { "caption": "Extracted content", "value": "text" },
         "results_json": { "caption": "Structured results JSON", "value": "text" },
+        "extract_cost": { "caption": "Extract cost (USD)", "value": "text" },
         "error_code": { "caption": "Error code", "value": "text" },
         "error_message": { "caption": "Error message", "value": "text" }
       }
@@ -392,7 +447,7 @@
           "optional": false
         },
         "web_origins_json": {
-          "caption": "Allowed HTTPS origins JSON array (web only)",
+          "caption": "Allowed website origins (one per line or JSON array; web only)",
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
@@ -430,7 +485,7 @@
           "optional": true
         },
         "web_origins_json": {
-          "caption": "HTTPS origins to add (JSON array)",
+          "caption": "Website origins to add (one per line or JSON array)",
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
@@ -465,7 +520,7 @@
           "optional": true
         },
         "remove_web_origins_json": {
-          "caption": "HTTPS origins to remove (JSON array)",
+          "caption": "Website origins to remove (one per line or JSON array)",
           "editor": "DynamicValue",
           "value": "text",
           "optional": true
@@ -560,12 +615,15 @@
       "endpoint": "https://api.apiclay.com/v1/account/status",
       "fields": {
         "tz": { "caption": "Timezone (optional, e.g. UTC)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "days": { "caption": "Analytics window in days (1-7, default 7)", "editor": "DynamicValue", "value": "number", "default_val": 7, "optional": true },
+        "start_date": { "caption": "Analytics start date (YYYY-MM-DD, optional)", "editor": "DynamicValue", "value": "text", "optional": true },
         "include_analytics": { "caption": "Include analytics", "editor": "DynamicValue", "value": "boolean", "optional": true }
       },
       "return_values": {
         "ok": { "caption": "Succeeded", "value": "boolean" },
         "status": { "caption": "HTTP status", "value": "number" },
         "balance": { "caption": "Credit balance", "value": "number" },
+        "timezone": { "caption": "Account timezone", "value": "text" },
         "data_json": { "caption": "Account summary JSON", "value": "text" },
         "error_code": { "caption": "Error code", "value": "text" },
         "error_message": { "caption": "Error message", "value": "text" }
@@ -577,7 +635,9 @@
       "type": "server_side",
       "module": "actions/pricing_catalog.js",
       "endpoint": "https://api.apiclay.com/v1/pricing/catalog",
-      "fields": {},
+      "fields": {
+        "country": { "caption": "Filter by country code (optional, e.g. US)", "editor": "DynamicValue", "value": "text", "optional": true }
+      },
       "return_values": {
         "ok": { "caption": "Succeeded", "value": "boolean" },
         "status": { "caption": "HTTP status", "value": "number" },
@@ -594,13 +654,14 @@
       "endpoint": "https://api.apiclay.com/v1/monitors",
       "fields": {
         "operation": {
-          "caption": "Operation",
+          "caption": "Operation (delete permanently removes the monitor and cannot be undone)",
           "editor": "Dropdown",
           "options": ["list", "get", "create", "update", "delete", "run", "deliveries"],
           "default_val": "list"
         },
         "monitor_id": { "caption": "Monitor ID (for get/update/delete/run/deliveries)", "editor": "DynamicValue", "value": "text", "optional": true },
-        "payload_json": { "caption": "Monitor JSON body (for create/update)", "editor": "DynamicValue", "value": "text", "optional": true }
+        "payload_json": { "caption": "Monitor JSON body (for create/update; leave empty when toggling active only)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "active": { "caption": "Active state for update (true to resume, false to pause; preserves other settings)", "editor": "DynamicValue", "value": "boolean", "optional": true }
       },
       "return_values": {
         "ok": { "caption": "Succeeded", "value": "boolean" },
@@ -619,16 +680,16 @@
       "endpoint": "https://api.apiclay.com/v1/websets",
       "fields": {
         "operation": {
-          "caption": "Operation",
+          "caption": "Operation (delete permanently removes the webset and cannot be undone)",
           "editor": "Dropdown",
           "options": ["list", "get", "create", "rows", "export_jsonl", "export_csv", "pause", "resume", "cancel", "delete"],
           "default_val": "list"
         },
         "webset_id": { "caption": "Webset ID", "editor": "DynamicValue", "value": "text", "optional": true },
-        "payload_json": { "caption": "Webset JSON body (for create)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "payload_json": { "caption": "Webset JSON body (for create/resume)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "max_cost_credits": { "caption": "Max cost credits cap (optional, for resume; pass null to clear cap)", "editor": "DynamicValue", "value": "number", "optional": true },
         "offset": { "caption": "Rows offset", "editor": "DynamicValue", "value": "number", "optional": true },
-        "limit": { "caption": "Rows limit", "editor": "DynamicValue", "value": "number", "optional": true },
-        "status_filter": { "caption": "Row status filter (optional)", "editor": "DynamicValue", "value": "text", "optional": true }
+        "limit": { "caption": "Rows limit", "editor": "DynamicValue", "value": "number", "optional": true }
       },
       "return_values": {
         "ok": { "caption": "Succeeded", "value": "boolean" },
@@ -636,6 +697,8 @@
         "webset_id": { "caption": "Webset ID", "value": "text" },
         "result_json": { "caption": "Response JSON", "value": "text" },
         "raw_content": { "caption": "Raw CSV/JSONL export content", "value": "text" },
+        "export_url": { "caption": "Temporary download link (export)", "value": "text" },
+        "retry_after": { "caption": "Retry after seconds (preparing export)", "value": "number" },
         "error_code": { "caption": "Error code", "value": "text" },
         "error_message": { "caption": "Error message", "value": "text" }
       }
@@ -667,7 +730,7 @@
       "module": "actions/create_api.js",
       "endpoint": "https://api.apiclay.com/v1/apis",
       "fields": {
-        "payload_json": { "caption": "API listing JSON body", "editor": "DynamicValue", "value": "text", "optional": false },
+        "payload_json": { "caption": "API listing JSON body (include datasource_type, e.g. custom_http_api)", "editor": "DynamicValue", "value": "text", "optional": false },
         "status": { "caption": "Visibility (public or private)", "editor": "Dropdown", "options": ["private", "public"], "default_val": "private" },
         "is_active": { "caption": "Publish active (true) or save draft (false)", "editor": "DynamicValue", "value": "boolean", "optional": false }
       },
@@ -676,6 +739,60 @@
         "status": { "caption": "HTTP status", "value": "number" },
         "username": { "caption": "Created API vendor username", "value": "text" },
         "result_json": { "caption": "Full API creation response JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "manage_automations": {
+      "display": "ApiClay - Manage Automations",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/manage_automations.js",
+      "endpoint": "https://api.apiclay.com/v1/automations",
+      "fields": {
+        "operation": {
+          "caption": "Operation",
+          "editor": "Dropdown",
+          "options": ["list", "create", "runs"],
+          "default_val": "list"
+        },
+        "automation_id": { "caption": "Automation ID (optional filter for runs)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "payload_json": { "caption": "Automation JSON body (for create)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "limit": { "caption": "Max runs to return (1-100, for runs)", "editor": "DynamicValue", "value": "number", "optional": true }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "automation_id": { "caption": "Automation ID", "value": "text" },
+        "result_json": { "caption": "Response JSON", "value": "text" },
+        "error_code": { "caption": "Error code", "value": "text" },
+        "error_message": { "caption": "Error message", "value": "text" }
+      }
+    },
+    "manage_async_runs": {
+      "display": "ApiClay - Poll, Cancel, or Approve Async Run",
+      "category": "data (things)",
+      "type": "server_side",
+      "module": "actions/manage_async_runs.js",
+      "endpoint": "https://api.apiclay.com/v1/api/apiclay/runs/<run_id>",
+      "fields": {
+        "operation": {
+          "caption": "Operation",
+          "editor": "Dropdown",
+          "options": ["get", "cancel", "approve"],
+          "default_val": "get"
+        },
+        "run_id": { "caption": "Async Run ID", "editor": "DynamicValue", "value": "text", "optional": false },
+        "only_approving": { "caption": "Only cancel if awaiting approval (optional, for cancel)", "editor": "DynamicValue", "value": "boolean", "optional": true },
+        "payload_json": { "caption": "Approval JSON body (optional, for approve)", "editor": "DynamicValue", "value": "text", "optional": true }
+      },
+      "return_values": {
+        "ok": { "caption": "Succeeded", "value": "boolean" },
+        "status": { "caption": "HTTP status", "value": "number" },
+        "run_id": { "caption": "Async Run ID", "value": "text" },
+        "run_status": { "caption": "Run status", "value": "text" },
+        "done": { "caption": "Run finished", "value": "boolean" },
+        "result_json": { "caption": "Response JSON", "value": "text" },
         "error_code": { "caption": "Error code", "value": "text" },
         "error_message": { "caption": "Error message", "value": "text" }
       }

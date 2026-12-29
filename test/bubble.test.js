@@ -18,8 +18,11 @@ import { accountStatus } from "../actions/account_status.js";
 import { pricingCatalog } from "../actions/pricing_catalog.js";
 import { manageMonitors } from "../actions/manage_monitors.js";
 import { manageWebsets } from "../actions/manage_websets.js";
+import { manageAutomations } from "../actions/manage_automations.js";
+import { manageAsyncRuns } from "../actions/manage_async_runs.js";
 import { importSpec } from "../actions/import_spec.js";
 import { createApi } from "../actions/create_api.js";
+import { isoFromUnixSeconds } from "../actions/shared.js";
 import {
   callRoute,
   destroy,
@@ -44,16 +47,21 @@ async function loadApiClayClient() {
 const ApiClayClient = await loadApiClayClient();
 
 function mockResponse(body, status = 200, headers = { "content-type": "application/json" }) {
-  const raw = typeof body === "string" ? body : JSON.stringify(body);
+  const isBuf = Buffer.isBuffer(body) || body instanceof Uint8Array;
+  const raw = isBuf ? Buffer.from(body) : typeof body === "string" ? body : JSON.stringify(body);
   return {
     ok: status >= 200 && status < 300,
     status,
     headers: new Headers(headers),
     async text() {
-      return raw;
+      return isBuf ? raw.toString("utf8") : raw;
     },
     async json() {
-      return JSON.parse(raw);
+      return JSON.parse(isBuf ? raw.toString("utf8") : raw);
+    },
+    async arrayBuffer() {
+      const buf = isBuf ? raw : Buffer.from(raw, "utf8");
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
     },
   };
 }
@@ -74,7 +82,7 @@ function makeBubbleInstance() {
   };
 }
 
-test("plugin.json declares private API key, 16 SSAs covering ApiClay REST + MCP Client Apps, LICENSE, PRIVACY.md, ApiClay Team metadata, and browser-safe client element", () => {
+test("plugin.json declares private API key, 18 SSAs covering ApiClay REST + MCP Client Apps, LICENSE, PRIVACY.md, ApiClay Team metadata, and browser-safe client element", () => {
   const root = path.join(__dirname, "..");
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
@@ -88,6 +96,13 @@ test("plugin.json declares private API key, 16 SSAs covering ApiClay REST + MCP 
   assert.equal(pkg.author.name, "ApiClay Team");
   assert.equal(pkg.author.email, "hello@apiclay.com");
   assert.equal(manifest.plugin_keys["ApiClay API Key"].type, "private");
+  assert.equal("ApiClay Base URL" in manifest.plugin_keys, false);
+  assert.equal(manifest.plugin_keys["ApiClay Proxy Host"].type, "private");
+  assert.equal(manifest.plugin_keys["ApiClay Proxy Username"].type, "private");
+  assert.equal(manifest.plugin_keys["ApiClay Proxy Password"].type, "private");
+  assert.equal("status_filter" in manifest.server_actions.manage_websets.fields, false);
+  assert.equal("max_cost_credits" in manifest.server_actions.manage_websets.fields, true);
+  assert.equal(manifest.server_actions.extract_url.fields.proxy_config_json.optional, true);
   assert.deepEqual(Object.keys(manifest.server_actions).sort(), [
     "account_status",
     "add_client_app",
@@ -100,6 +115,8 @@ test("plugin.json declares private API key, 16 SSAs covering ApiClay REST + MCP 
     "extract_url",
     "import_spec",
     "list_client_apps",
+    "manage_async_runs",
+    "manage_automations",
     "manage_monitors",
     "manage_websets",
     "pricing_catalog",
@@ -160,11 +177,28 @@ test("search_apis and describe_api call /v1/catalog/* REST API with private Bear
 test("call_api calls /v1/api/<vendor>/<path>, extracts JSON path, blocks traversal & rejects public App ID", async () => {
   const seen = [];
   const context = {
-    keys: { "ApiClay API Key": "apiclay_bubble_secret_2" },
+    keys: {
+      "ApiClay API Key": "apiclay_bubble_secret_2",
+      "ApiClay Proxy Host": "brd.superproxy.io:22225",
+      "ApiClay Proxy Username": "proxy-user",
+      "ApiClay Proxy Password": "proxy-pass",
+    },
     fetchImpl: async (url, init) => {
       seen.push({ url, init });
       if (url.includes("/empty")) {
-        return mockResponse({ code: "INSUFFICIENT_BALANCE", message: "Out of credits" }, 402);
+        return mockResponse({ code: "INSUFFICIENT_BALANCE", error: "INSUFFICIENT_BALANCE", message: "Out of credits" }, 402);
+      }
+      if (url.includes("/upstream-401")) {
+        return mockResponse({ error: "unauthorized", message: "Upstream vendor rejected token" }, 401);
+      }
+      if (url.includes("/upstream-402")) {
+        return mockResponse({ error: "payment_required", message: "Upstream vendor quota hit" }, 402);
+      }
+      if (url.includes("/apiclay-403")) {
+        return mockResponse({ code: "AUTH_FAILED", error: "AUTH_FAILED", message: "Invalid ApiClay key" }, 403);
+      }
+      if (url.includes("/shot")) {
+        return mockResponse(Buffer.from([0x89, 0x50, 0x4e, 0x47]), 200, { "content-type": "image/png" });
       }
       return mockResponse({ data: { top: { name: "Paneer Tikka" } } }, 200);
     },
@@ -178,22 +212,106 @@ test("call_api calls /v1/api/<vendor>/<path>, extracts JSON path, blocks travers
       params_json: '{"q":"paneer"}',
       extract_path: "data.top.name",
       request_id: "req-bubble-1",
+      html_mode: "markdown",
+      render_mode: "auto",
+      html_selector: "main",
+      async_mode: true,
+      use_own_proxy: true,
     },
     context
   );
   assert.equal(okRes.ok, true);
   assert.equal(okRes.status, 200);
   assert.equal(okRes.extracted_value, "Paneer Tikka");
+  assert.equal(okRes.is_binary, false);
   assert.equal(seen[0].url, "https://api.apiclay.com/v1/api/recipeapi/search?q=paneer");
   assert.equal(seen[0].init.headers["X-Request-ID"], "req-bubble-1");
+  assert.equal(seen[0].init.headers["X-ApiClay-Html"], "markdown");
+  assert.equal(seen[0].init.headers["X-ApiClay-Render"], "auto");
+  assert.equal(seen[0].init.headers["X-ApiClay-Html-Selector"], "main");
+  assert.equal(seen[0].init.headers["X-ApiClay-Async"], "true");
+  assert.deepEqual(JSON.parse(seen[0].init.headers["X-Proxy-Config"]), {
+    hostname: "brd.superproxy.io:22225",
+    username: "proxy-user",
+    password: "proxy-pass",
+  });
+
+  // Binary response (PNG/PDF) returns base64 cleanly; HEAD does not classify as binary; >2 MiB rejected; timeout handled
+  const binRes = await callApi({ vendor: "recipeapi", path: "shot", html_mode: "screenshot" }, context);
+  assert.equal(binRes.ok, true);
+  assert.equal(binRes.is_binary, true);
+  assert.equal(binRes.content_type, "image/png");
+  assert.equal(binRes.file_base64, Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64"));
+  assert.equal(binRes.body_json, "");
+
+  const headBin = await callApi({ vendor: "recipeapi", path: "shot", method: "HEAD" }, context);
+  assert.equal(headBin.ok, true);
+  assert.equal(headBin.is_binary, false);
+  assert.equal(headBin.file_base64, "");
+
+  const oversizedBin = await callApi(
+    { vendor: "recipeapi", path: "shot" },
+    { ...context, maxBinaryBytes: 2 }
+  );
+  assert.equal(oversizedBin.ok, false);
+  assert.equal(oversizedBin.error_code, "BINARY_TOO_LARGE");
+
+  const timedOutCall = await callApi(
+    { vendor: "recipeapi", path: "slow" },
+    {
+      keys: context.keys,
+      timeoutMs: 20,
+      fetchImpl: async (_url, init) =>
+        new Promise((_, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            const e = new Error("Aborted");
+            e.name = "AbortError";
+            reject(e);
+          });
+        }),
+    }
+  );
+  assert.equal(timedOutCall.ok, false);
+  assert.equal(timedOutCall.error_code, "REQUEST_TIMEOUT");
+
+  // Rejects non-empty body on GET/HEAD instead of silently dropping it
+  const getWithBody = await callApi({ vendor: "recipeapi", path: "search", method: "GET", body_json: '{"x":1}' }, context);
+  assert.equal(getWithBody.ok, false);
+  assert.equal(getWithBody.error_code, "INVALID_INPUT");
+  assert.match(getWithBody.error_message, /cannot be sent with GET/i);
+
+  // ApiClay vs upstream 401/402/403 disambiguation
+  const emptyCredits = await callApi({ vendor: "recipeapi", path: "empty" }, context);
+  assert.equal(emptyCredits.ok, false);
+  assert.equal(emptyCredits.error_code, "INSUFFICIENT_BALANCE");
+  assert.match(emptyCredits.error_message, /balance/i);
+
+  const up401 = await callApi({ vendor: "recipeapi", path: "upstream-401" }, context);
+  assert.equal(up401.ok, false);
+  assert.equal(up401.status, 401);
+  assert.equal(up401.error_code, "UPSTREAM_API_ERROR");
+  assert.match(up401.error_message, /called API returned HTTP 401/i);
+  assert.ok(!/ApiClay rejected this API key/i.test(up401.error_message));
+
+  const up402 = await callApi({ vendor: "recipeapi", path: "upstream-402" }, context);
+  assert.equal(up402.ok, false);
+  assert.equal(up402.status, 402);
+  assert.equal(up402.error_code, "UPSTREAM_API_ERROR");
+  assert.ok(!/credit balance exhausted/i.test(up402.error_message));
+
+  const apiclay403 = await callApi({ vendor: "recipeapi", path: "apiclay-403" }, context);
+  assert.equal(apiclay403.ok, false);
+  assert.equal(apiclay403.status, 403);
+  assert.equal(apiclay403.error_code, "AUTH_FAILED");
+
+  // Helpful JSON parse error mentions quotes or line breaks
+  const badJson = await callApi({ vendor: "recipeapi", path: "search", params_json: '{"q":"bad\nline"}' }, context);
+  assert.equal(badJson.ok, false);
+  assert.match(badJson.error_message, /quotes or line breaks/i);
 
   const badTraversal = await callApi({ vendor: "recipeapi", path: "../secret" }, context);
   assert.equal(badTraversal.ok, false);
   assert.equal(badTraversal.error_code, "INVALID_INPUT");
-
-  const emptyCredits = await callApi({ vendor: "recipeapi", path: "empty" }, context);
-  assert.equal(emptyCredits.ok, false);
-  assert.equal(emptyCredits.error_code, "INSUFFICIENT_BALANCE");
 
   // Rejects public App ID in private SSA key slot
   const wrongKey = await callApi(
@@ -211,7 +329,10 @@ test("extract_url handles single GET with X-Proxy-Config and batch POST NDJSON",
     fetchImpl: async (url, init) => {
       seen.push({ url, init });
       if (init.method === "GET") {
-        return mockResponse("# Extracted Markdown", 200, { "content-type": "text/markdown" });
+        return mockResponse("# Extracted Markdown", 200, {
+          "content-type": "text/markdown",
+          "x-apiclay-extract-cost": "0.0042",
+        });
       }
       const ndjson = [
         JSON.stringify({ index: 0, url: "https://example.com/1", status: 200, result: "# One", charged: true }),
@@ -237,6 +358,7 @@ test("extract_url handles single GET with X-Proxy-Config and batch POST NDJSON",
   );
   assert.equal(single.ok, true);
   assert.equal(single.content, "# Extracted Markdown");
+  assert.equal(single.extract_cost, "0.0042");
   assert.equal(
     seen[0].url,
     "https://api.apiclay.com/v1/api/apiclay/extract?url=https%3A%2F%2Fexample.com%2Fblog"
@@ -303,12 +425,78 @@ test("extract_url handles single GET with X-Proxy-Config and batch POST NDJSON",
   assert.equal(futureBatch.ok, true);
   assert.equal(JSON.parse(seen[seen.length - 1].init.body).urls.length, 25);
 
-  // Server 400 propagates cleanly when proxy_config_json is omitted
+  // Omitting proxy_config_json defaults automatically to US residential proxy
+  const defaultProxyCall = await extractUrl({ url: "https://example.com/default-proxy" }, context);
+  assert.equal(defaultProxyCall.ok, true);
+  assert.deepEqual(JSON.parse(seen[seen.length - 1].init.headers["X-Proxy-Config"]), {
+    apiclay: "residential",
+    country: "US",
+    cap_bytes: 2000000,
+  });
+
+  // Own proxy credentials from private plugin keys only attach when use_own_proxy is true and host matches
+  const ownProxyCtx = {
+    keys: {
+      "ApiClay API Key": "apiclay_bubble_extract",
+      "ApiClay Proxy Host": "brd.superproxy.io:22225",
+      "ApiClay Proxy Username": "u1",
+      "ApiClay Proxy Password": "p1",
+    },
+    fetchImpl: context.fetchImpl,
+  };
+  const ownProxyRes = await extractUrl({ url: "https://example.com/own", use_own_proxy: true }, ownProxyCtx);
+  assert.equal(ownProxyRes.ok, true);
+  assert.deepEqual(JSON.parse(seen[seen.length - 1].init.headers["X-Proxy-Config"]), {
+    hostname: "brd.superproxy.io:22225",
+    username: "u1",
+    password: "p1",
+  });
+  // Different hostname with use_own_proxy: false MUST NOT leak saved credentials; use_own_proxy: true returns explicit error
+  const diffHostNoOwn = await extractUrl(
+    { url: "https://example.com/other", use_own_proxy: false, proxy_config_json: '{"hostname":"other.proxy:8080"}' },
+    ownProxyCtx
+  );
+  assert.equal(diffHostNoOwn.ok, true);
+  assert.deepEqual(JSON.parse(seen[seen.length - 1].init.headers["X-Proxy-Config"]), { hostname: "other.proxy:8080" });
+
+  const diffHostOwn = await extractUrl(
+    { url: "https://example.com/other", use_own_proxy: true, proxy_config_json: '{"hostname":"other.proxy:8080"}' },
+    ownProxyCtx
+  );
+  assert.equal(diffHostOwn.ok, false);
+  assert.match(diffHostOwn.error_message, /does not match saved "ApiClay Proxy Host"/i);
+
+  // Case-insensitive host match attaches credentials cleanly, and invalid ports (:0, :70000) are rejected
+  const caseHostOwn = await extractUrl(
+    { url: "https://example.com/case", use_own_proxy: true, proxy_config_json: '{"hostname":"BRD.SuperProxy.IO:22225"}' },
+    ownProxyCtx
+  );
+  assert.equal(caseHostOwn.ok, true);
+  assert.deepEqual(JSON.parse(seen[seen.length - 1].init.headers["X-Proxy-Config"]), {
+    hostname: "brd.superproxy.io:22225",
+    username: "u1",
+    password: "p1",
+  });
+  assert.equal((await extractUrl({ url: "https://example.com/p0", proxy_config_json: '{"hostname":"proxy.example.com:0"}' }, ownProxyCtx)).ok, false);
+  assert.equal((await extractUrl({ url: "https://example.com/p70k", proxy_config_json: '{"hostname":"proxy.example.com:70000"}' }, ownProxyCtx)).ok, false);
+
+  // Malformed JSON response with application/json content-type still produces valid JSON in results_json
+  const badJsonExtract = await extractUrl(
+    { url: "https://example.com/broken-json" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_extract" },
+      fetchImpl: async () => mockResponse("{not valid json", 200, { "content-type": "application/json" }),
+    }
+  );
+  assert.equal(badJsonExtract.ok, true);
+  assert.equal(JSON.parse(badJsonExtract.results_json).content, "{not valid json");
+
+  // Server 400 propagates cleanly
   const serverErr = await extractUrl(
     { url: "https://example.com/blog" },
     {
       keys: { "ApiClay API Key": "apiclay_bubble_extract" },
-      fetchImpl: async () => mockResponse({ code: "PROXY_REQUIRED", message: "Proxy required" }, 400),
+      fetchImpl: async () => mockResponse({ code: "PROXY_REQUIRED", error: "PROXY_REQUIRED", message: "Proxy required" }, 400),
     }
   );
   assert.equal(serverErr.ok, false);
@@ -397,9 +585,25 @@ test("apiclay_client_app element enforces public App ID, publishes Bubble states
   assert.equal(extRes.ok, true);
   assert.equal(JSON.parse(inst.states.data_json).title, "Extracted via Vendor Route");
 
-  // Direct callRoute check
+  // Direct callRoute check + APP_PAUSED / ACCOUNT_INACTIVE neutral masking
   const routeRes = await callRoute(inst, { route: "recipeapi/search", params_json: '{"q":"dal"}' }, { client });
   assert.equal(routeRes.ok, true);
+
+  const pausedInst = makeBubbleInstance();
+  const pausedClient = {
+    start() {},
+    stop() {},
+    async call() {
+      const e = new Error("Owner paused this app");
+      e.code = "APP_PAUSED";
+      throw e;
+    },
+  };
+  initialize(pausedInst, { client: pausedClient });
+  await update(pausedInst, { app_id: "app_bubble_live_1", route: "recipeapi/search", auto_load: true }, { client: pausedClient });
+  assert.equal(pausedInst.states.error_code, "APP_PAUSED");
+  assert.equal(pausedInst.states.error_message, "Service temporarily unavailable.");
+
   destroy(inst);
 });
 
@@ -520,11 +724,11 @@ test("Client App SSAs cover list, create, add, update, and call via /v1/mcp", as
   assert.equal(created.app_id, "app_bb_created_1");
 
   const added = await addClientApp(
-    { app_id: "app_bb_created_1", web_origins_json: '["https://www.myapp.com"]' },
+    { app_id: "app_bb_created_1", web_origins_json: "https://www.myapp.com\nhttps://beta.myapp.com/" },
     context
   );
   assert.equal(added.ok, true);
-  assert.deepEqual(JSON.parse(added.app_json).web_origins, ["https://www.myapp.com"]);
+  assert.deepEqual(JSON.parse(added.app_json).web_origins, ["https://www.myapp.com", "https://beta.myapp.com"]);
 
   const updated = await updateClientApp(
     { app_id: "app_bb_created_1", paused: true, local_calls_per_hour: 100, spend_alert_credits_per_day: 3 },
@@ -563,7 +767,15 @@ test("Client App SSAs cover list, create, add, update, and call via /v1/mcp", as
   assert.equal((await updateClientApp({ app_id: "app_bb_created_1", local_calls_per_hour: 50000 }, context)).ok, true);
   assert.equal((await callClientApp({ app_id: "app_bb_created_1", vendor: "a", path: "search" }, context)).ok, true);
 
-  // Server 403 error propagates cleanly when calling disallowed vendor="apiclay"
+  // Rejects non-empty body on GET in callApiMcp & callClientApp
+  const mcpGetBody = await callApiMcp({ vendor: "recipeapi", path: "search", method: "GET", body_json: '{"a":1}' }, context);
+  assert.equal(mcpGetBody.ok, false);
+  assert.equal(mcpGetBody.error_code, "INVALID_INPUT");
+  const caGetBody = await callClientApp({ app_id: "app_bb_created_1", vendor: "recipeapi", path: "search", method: "GET", body_json: '{"a":1}' }, context);
+  assert.equal(caGetBody.ok, false);
+  assert.equal(caGetBody.error_code, "INVALID_INPUT");
+
+  // Server 403 error propagates cleanly; non-AUTH_FAILED 403 & flat string parsed.error on MCP handled cleanly
   const serverDenied = await callClientApp(
     { app_id: "app_bb_created_1", vendor: "apiclay", path: "extract" },
     {
@@ -574,6 +786,26 @@ test("Client App SSAs cover list, create, add, update, and call via /v1/mcp", as
   assert.equal(serverDenied.ok, false);
   assert.equal(serverDenied.status, 403);
   assert.equal(serverDenied.error_code, "ROUTE_NOT_ALLOWED_IN_APPS");
+
+  const flatMcpErr = await listClientApps(
+    {},
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_mcp_ca" },
+      fetchImpl: async () => mockResponse({ error: "ROUTE_NOT_ALLOWED", code: "ROUTE_NOT_ALLOWED" }, 403),
+    }
+  );
+  assert.equal(flatMcpErr.ok, false);
+  assert.equal(flatMcpErr.error_code, "ROUTE_NOT_ALLOWED");
+
+  const waf403Mcp = await listClientApps(
+    {},
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_mcp_ca" },
+      fetchImpl: async () => mockResponse("<html>WAF Forbidden</html>", 403, { "content-type": "text/html" }),
+    }
+  );
+  assert.equal(waf403Mcp.ok, false);
+  assert.notEqual(waf403Mcp.error_code, "AUTH_FAILED");
 
   // Safety Guard #1: spoofed headers (Authorization/Token/Host/Cookie), path traversal, and CRLF remain strictly blocked
   assert.equal((await callApiMcp({ vendor: "recipeapi", path: "search", headers_json: '{"Authorization":"Bearer bad"}' }, context)).ok, false);
@@ -618,37 +850,80 @@ test("ApiClay /v1/ REST API SSAs cover account_status, pricing_catalog, manage_m
       seen.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
       assert.equal(init.headers.Authorization, "Bearer apiclay_bubble_bridge_key");
       if (url.startsWith("https://api.apiclay.com/v1/account/status")) {
-        return mockResponse({ balance: 123.45, today_spend: 1.2 });
+        return mockResponse({
+          balance: 123.45,
+          timezone: "America/New_York",
+          first_activity_at: 1735300000,
+          today_spend: 1.2,
+        });
       }
       if (url === "https://api.apiclay.com/v1/pricing/catalog") {
-        return mockResponse({ proxies: [{ type: "residential", price_per_gb: 2.5 }] });
+        return mockResponse({
+          available: true,
+          options: [
+            { pool: "residential", country: "US", price_per_gb: 2.5 },
+            { pool: "residential", country: "GB", price_per_gb: 2.5 },
+          ],
+        });
       }
       if (url === "https://api.apiclay.com/v1/monitors" && init.method === "POST") {
-        return mockResponse({ id: "mon789", name: "Price Watch" }, 201);
+        return mockResponse({ monitor_id: "mon789", monitor: { monitor_id: "mon789", name: "Price Watch", created_at: 1735300000 } }, 201);
+      }
+      if (url === "https://api.apiclay.com/v1/monitors/mon789" && init.method === "GET") {
+        return mockResponse({
+          monitor_id: "mon789",
+          id: "mon789",
+          name: "Price Watch",
+          active: true,
+          schedule: "0 * * * *",
+          state: { last_run_at: 1735300000 },
+          created_at: 1735300000,
+          updated_at: 1735300100,
+          webhook: { url: "https://hook.example.com", secret_set: true },
+          target: { vendor: "recipeapi", path: "search", created_at: 1735300000 },
+        });
+      }
+      if (url === "https://api.apiclay.com/v1/monitors/mon789" && init.method === "PUT") {
+        const sent = JSON.parse(init.body);
+        return mockResponse({ monitor_id: "mon789", monitor: sent });
       }
       if (url === "https://api.apiclay.com/v1/websets" && init.method === "POST") {
-        return mockResponse({ id: "ws789", status: "queued" }, 201);
+        return mockResponse({ webset_id: "ws789", webset: { status: "queued", created_at: 1735300000 } }, 201);
       }
       if (url.endsWith("/export.csv")) {
-        return mockResponse("url,title\nhttps://example.com,Hi\n", 200, { "content-type": "text/csv" });
+        return mockResponse({ url: "https://s3.example.com/exports/ws789.csv?sig=1", format: "csv", webset_id: "ws789" }, 200);
+      }
+      if (url.endsWith("/export.jsonl")) {
+        return mockResponse(
+          { status: "preparing", format: "jsonl", webset_id: "ws789", retry_after: 5 },
+          202,
+          { "content-type": "application/json", "retry-after": "5" }
+        );
       }
       if (url === "https://api.apiclay.com/v1/import") {
         return mockResponse({ kind_detected: "curl", drafts: [{ name: "Get Items", method: "GET" }] });
       }
       if (url === "https://api.apiclay.com/v1/apis") {
-        return mockResponse({ username: "mynewapi", status: "private", is_active: true }, 201);
+        return mockResponse({ message: "Created", company_id: "cmp_1", username: "mynewapi", warnings: [] }, 201);
       }
       return mockResponse({ ok: true, url });
     },
   };
 
-  const acct = await accountStatus({ tz: "UTC", include_analytics: true }, context);
+  const acct = await accountStatus({ tz: "America/New_York", days: 5, start_date: "2025-12-20T00:00:00Z", include_analytics: true }, context);
   assert.equal(acct.ok, true);
   assert.equal(acct.balance, 123.45);
+  assert.equal(acct.timezone, "America/New_York");
+  assert.equal(JSON.parse(acct.data_json).first_activity_at, "2024-12-27T11:46:40.000Z");
+  assert.equal(
+    seen[0].url,
+    "https://api.apiclay.com/v1/account/status?tz=America%2FNew_York&days=5&start_date=2025-12-20&include_analytics=true"
+  );
 
-  const pricing = await pricingCatalog({}, context);
+  const pricing = await pricingCatalog({ country: "us" }, context);
   assert.equal(pricing.ok, true);
-  assert.ok(pricing.catalog_json.includes("residential"));
+  assert.equal(JSON.parse(pricing.catalog_json).options.length, 1);
+  assert.equal(JSON.parse(pricing.catalog_json).options[0].country, "US");
 
   assert.equal((await manageMonitors({ operation: "list" }, context)).ok, true);
   const createdMon = await manageMonitors(
@@ -657,7 +932,24 @@ test("ApiClay /v1/ REST API SSAs cover account_status, pricing_catalog, manage_m
   );
   assert.equal(createdMon.ok, true);
   assert.equal(createdMon.monitor_id, "mon789");
-  assert.equal((await manageMonitors({ operation: "get", monitor_id: "mon789" }, context)).ok, true);
+  assert.equal(JSON.parse(createdMon.result_json).monitor.created_at, "2024-12-27T11:46:40.000Z");
+
+  // Read-modify-write active toggle strips read-only keys & preserves target/webhook without clobbering
+  const toggledMon = await manageMonitors({ operation: "update", monitor_id: "mon789", active: false }, context);
+  assert.equal(toggledMon.ok, true);
+  const putReq = seen[seen.length - 1];
+  assert.equal(putReq.method, "PUT");
+  assert.equal(putReq.body.active, false);
+  assert.equal(putReq.body.schedule, "0 * * * *");
+  assert.equal("monitor_id" in putReq.body, false);
+  assert.equal("state" in putReq.body, false);
+  assert.equal("secret_set" in putReq.body.webhook, false);
+  // User data inside `target` is NOT altered by ISO date conversion
+  const fetchedMon = await manageMonitors({ operation: "get", monitor_id: "mon789" }, context);
+  assert.equal(fetchedMon.ok, true);
+  assert.equal(JSON.parse(fetchedMon.result_json).created_at, "2024-12-27T11:46:40.000Z");
+  assert.equal(JSON.parse(fetchedMon.result_json).target.created_at, 1735300000);
+
   assert.equal((await manageMonitors({ operation: "update", monitor_id: "mon789", payload_json: '{"name":"Price Watch 2"}' }, context)).ok, true);
   assert.equal((await manageMonitors({ operation: "run", monitor_id: "mon789" }, context)).ok, true);
   assert.equal((await manageMonitors({ operation: "deliveries", monitor_id: "mon789" }, context)).ok, true);
@@ -672,15 +964,45 @@ test("ApiClay /v1/ REST API SSAs cover account_status, pricing_catalog, manage_m
   assert.equal(createdWs.ok, true);
   assert.equal(createdWs.webset_id, "ws789");
   assert.equal((await manageWebsets({ operation: "get", webset_id: "ws789" }, context)).ok, true);
-  assert.equal((await manageWebsets({ operation: "rows", webset_id: "ws789", offset: 0, limit: 25 }, context)).ok, true);
-  assert.equal((await manageWebsets({ operation: "export_jsonl", webset_id: "ws789" }, context)).ok, true);
+  // rows omits status query param even if legacy status_filter is passed
+  assert.equal((await manageWebsets({ operation: "rows", webset_id: "ws789", offset: 0, limit: 25, status_filter: "done" }, context)).ok, true);
+  assert.equal(seen[seen.length - 1].url, "https://api.apiclay.com/v1/websets/ws789/rows?offset=0&limit=25");
+
+  const jsonlExp = await manageWebsets({ operation: "export_jsonl", webset_id: "ws789" }, context);
+  assert.equal(jsonlExp.ok, true);
+  assert.equal(jsonlExp.status, 202);
+  assert.equal(jsonlExp.retry_after, 5);
+  assert.equal(jsonlExp.export_url, "");
+
   const csvExp = await manageWebsets({ operation: "export_csv", webset_id: "ws789" }, context);
   assert.equal(csvExp.ok, true);
-  assert.ok(csvExp.raw_content.includes("url,title"));
+  assert.equal(csvExp.export_url, "https://s3.example.com/exports/ws789.csv?sig=1");
+  assert.equal(csvExp.retry_after, 0);
   assert.equal((await manageWebsets({ operation: "pause", webset_id: "ws789" }, context)).ok, true);
-  assert.equal((await manageWebsets({ operation: "resume", webset_id: "ws789" }, context)).ok, true);
+  assert.equal((await manageWebsets({ operation: "resume", webset_id: "ws789", max_cost_credits: 9.5 }, context)).ok, true);
+  assert.deepEqual(seen[seen.length - 1].body, { max_cost_credits: 9.5 });
   assert.equal((await manageWebsets({ operation: "cancel", webset_id: "ws789" }, context)).ok, true);
   assert.equal((await manageWebsets({ operation: "delete", webset_id: "ws789" }, context)).ok, true);
+
+  // Automations + Async Runs SSAs
+  assert.equal((await manageAutomations({ operation: "list" }, context)).ok, true);
+  assert.equal(seen[seen.length - 1].url, "https://api.apiclay.com/v1/automations");
+  assert.equal((await manageAutomations({ operation: "create", payload_json: '{"name":"Auto 1"}' }, context)).ok, true);
+  assert.equal((await manageAutomations({ operation: "runs", automation_id: "auto1", limit: 10 }, context)).ok, true);
+  assert.equal(seen[seen.length - 1].url, "https://api.apiclay.com/v1/automations/runs?automation_id=auto1&limit=10");
+
+  assert.equal((await manageAsyncRuns({ operation: "get", run_id: "run_bb_1" }, context)).ok, true);
+  assert.equal(seen[seen.length - 1].url, "https://api.apiclay.com/v1/api/apiclay/runs/run_bb_1");
+  assert.equal((await manageAsyncRuns({ operation: "cancel", run_id: "run_bb_1" }, context)).ok, true);
+  assert.equal(seen[seen.length - 1].method, "DELETE");
+  assert.equal((await manageAsyncRuns({ operation: "approve", run_id: "run_bb_1", payload_json: '{"approved":true}' }, context)).ok, true);
+  assert.equal(seen[seen.length - 1].url, "https://api.apiclay.com/v1/api/apiclay/runs/run_bb_1/approve");
+  assert.deepEqual(seen[seen.length - 1].body, { approved: true });
+
+  // isoFromUnixSeconds handles Unix seconds, Unix milliseconds, and out-of-range values without throwing RangeError
+  assert.equal(isoFromUnixSeconds(1700000000), "2023-11-14T22:13:20.000Z");
+  assert.equal(isoFromUnixSeconds(1700000000000), "2023-11-14T22:13:20.000Z");
+  assert.equal(isoFromUnixSeconds(9e15), "");
 
   // Forward-compatibility: future webset export/action, monitor action, import kind, and listing status pass through
   assert.equal((await manageWebsets({ operation: "export_parquet", webset_id: "ws-future_1" }, context)).ok, true);
@@ -709,7 +1031,7 @@ test("ApiClay /v1/ REST API SSAs cover account_status, pricing_catalog, manage_m
 
   const createdApi = await createApi(
     {
-      payload_json: '{"name":"My New API","short_title":"Demo","version":"1.0","about":"Demo API listing","category":"Food","tags":["demo"],"pay_as_you_go_price":0.01}',
+      payload_json: '{"name":"My New API","datasource_type":"custom_http_api","short_title":"Demo","version":"1.0","about":"Demo API listing","category":"Food","tags":["demo"],"pay_as_you_go_price":0.01}',
       status: "private",
       is_active: true,
     },
@@ -717,10 +1039,19 @@ test("ApiClay /v1/ REST API SSAs cover account_status, pricing_catalog, manage_m
   );
   assert.equal(createdApi.ok, true);
   assert.equal(createdApi.username, "mynewapi");
+  const createdApiBody = JSON.parse(createdApi.result_json);
+  assert.equal(createdApiBody.status, "private");
+  assert.equal(createdApiBody.is_active, true);
 
-  // Forward-compatibility: future status passes through; non-boolean is_active rejected (Guard #3)
+  // Forward-compatibility: future status passes through; string "true"/"false" accepted; non-boolean "yes" rejected
   const futureStatusApi = await createApi({ payload_json: '{"name":"X"}', status: "unlisted", is_active: true }, context);
   assert.equal(futureStatusApi.ok, true);
+  const strTrueActive = await createApi({ payload_json: '{"name":"X"}', status: "private", is_active: "true" }, context);
+  assert.equal(strTrueActive.ok, true);
+  assert.equal(JSON.parse(strTrueActive.result_json).is_active, true);
+  const strFalseActive = await createApi({ payload_json: '{"name":"X"}', status: "private", is_active: "false" }, context);
+  assert.equal(strFalseActive.ok, true);
+  assert.equal(JSON.parse(strFalseActive.result_json).is_active, false);
   const nonBoolActive = await createApi({ payload_json: '{"name":"X"}', status: "private", is_active: "yes" }, context);
   assert.equal(nonBoolActive.ok, false);
   // Omitting is_active forwards cleanly without coercing to false, letting server return 400
@@ -736,4 +1067,184 @@ test("ApiClay /v1/ REST API SSAs cover account_status, pricing_catalog, manage_m
   );
   assert.equal(serverMissingActive.ok, false);
   assert.equal(serverMissingActive.status, 400);
+});
+
+test("Bubble Round-2 regressions: chunked binary stream cap, body-read timeout, redirect block, MCP flat errors, upstream 429, resume >0, global pricing, only_approving", async () => {
+  // 1. Chunked binary stream without Content-Length stops early on overflow & releases lock even if cancel rejects
+  let chunksRead = 0;
+  let lockReleased = false;
+  let cancelCalled = false;
+  const chunkedBinaryRes = await callApi(
+    { vendor: "docs", path: "file.pdf", method: "GET" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      maxBinaryBytes: 8,
+      fetchImpl: async (_url, init) => {
+        assert.equal(init.redirect, "manual");
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/pdf" : null) },
+          body: {
+            getReader() {
+              return {
+                async read() {
+                  chunksRead++;
+                  if (chunksRead <= 5) return { done: false, value: new Uint8Array([1, 2, 3, 4, 5]) };
+                  return { done: true, value: undefined };
+                },
+                async cancel() {
+                  cancelCalled = true;
+                  throw new Error("already closed");
+                },
+                releaseLock() {
+                  lockReleased = true;
+                },
+              };
+            },
+          },
+          async arrayBuffer() {
+            throw new Error("Should stream via getReader instead of calling arrayBuffer");
+          },
+        };
+      },
+    }
+  );
+  assert.equal(chunkedBinaryRes.ok, false);
+  assert.equal(chunkedBinaryRes.error_code, "BINARY_TOO_LARGE");
+  assert.equal(chunksRead, 2);
+  assert.equal(cancelCalled, true);
+  assert.equal(lockReleased, true);
+
+  // 2. Timeout stays armed during stalled body read
+  const stalledBodyRes = await callApi(
+    { vendor: "slow", path: "stream", method: "GET" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      timeoutMs: 25,
+      fetchImpl: async (_url, init) => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/json" },
+        text: () =>
+          new Promise((_resolve, reject) => {
+            init.signal.addEventListener("abort", () => {
+              const e = new Error("Aborted");
+              e.name = "AbortError";
+              reject(e);
+            });
+          }),
+      }),
+    }
+  );
+  assert.equal(stalledBodyRes.ok, false);
+  assert.equal(stalledBodyRes.error_code, "REQUEST_TIMEOUT");
+
+  // 3. HTTP 3xx redirect blocked to protect Authorization / X-Proxy-Config headers
+  const redirectRes = await callApi(
+    { vendor: "acme", path: "bounce", method: "GET" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async (_url, init) => {
+        assert.equal(init.redirect, "manual");
+        return { ok: false, status: 302, headers: { get: () => "https://evil.example" }, text: async () => "" };
+      },
+    }
+  );
+  assert.equal(redirectRes.ok, false);
+  assert.equal(redirectRes.error_code, "REDIRECT_BLOCKED");
+
+  // 4. Flat-string MCP isError preserves structured error/code/message
+  const flatMcpErr = await listClientApps(
+    {},
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async () =>
+        mockResponse({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            isError: true,
+            structuredContent: { error: "NOT_OWNER", code: "NOT_OWNER", message: "Monitor not found" },
+          },
+        }),
+    }
+  );
+  assert.equal(flatMcpErr.ok, false);
+  assert.equal(flatMcpErr.error_code, "NOT_OWNER");
+  assert.equal(flatMcpErr.error_message, "Monitor not found");
+
+  // 5. Upstream vendor 429 gets UPSTREAM_RATE_LIMITED, NOT ApiClay RATE_LIMIT_REACHED
+  const upstream429 = await callApi(
+    { vendor: "thirdparty", path: "search", method: "GET" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async () => mockResponse({ message: "Vendor burst limit exceeded" }, 429),
+    }
+  );
+  assert.equal(upstream429.ok, false);
+  assert.equal(upstream429.error_code, "UPSTREAM_RATE_LIMITED");
+  assert.match(upstream429.error_message, /called API/i);
+
+  // 6. resumeWebset rejects 0 (matching Flask > 0) and accepts null
+  const zeroCap = await manageWebsets(
+    { operation: "resume", webset_id: "ws1", max_cost_credits: 0 },
+    { keys: { "ApiClay API Key": "apiclay_bubble_r2" }, fetchImpl: async () => mockResponse({ ok: true }) }
+  );
+  assert.equal(zeroCap.ok, false);
+  assert.match(zeroCap.error_message, /positive number/i);
+
+  let nullResumeBody = null;
+  const nullCap = await manageWebsets(
+    { operation: "resume", webset_id: "ws1", max_cost_credits: "null" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async (_url, init) => {
+        nullResumeBody = JSON.parse(init.body);
+        return mockResponse({ webset_id: "ws1", status: "queued" });
+      },
+    }
+  );
+  assert.equal(nullCap.ok, true);
+  assert.deepEqual(nullResumeBody, { max_cost_credits: null });
+
+  // 7. pricing_catalog country filter preserves global (country: "") proxy pools
+  const pricingRes = await pricingCatalog(
+    { country: "US" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async () =>
+        mockResponse({
+          options: [
+            { pool: "datacenter", country: "", price_per_gb: 0.5 },
+            { pool: "residential", country: "US", price_per_gb: 2.5 },
+            { pool: "residential", country: "DE", price_per_gb: 2.5 },
+          ],
+        }),
+    }
+  );
+  assert.equal(pricingRes.ok, true);
+  const pricingOpts = JSON.parse(pricingRes.catalog_json).options;
+  assert.equal(pricingOpts.length, 2);
+  assert.deepEqual(
+    pricingOpts.map((o) => o.country),
+    ["", "US"]
+  );
+
+  // 8. manage_async_runs cancel supports only_approving=true and plugin.json declares field
+  let cancelUrl = "";
+  const cancelRes = await manageAsyncRuns(
+    { operation: "cancel", run_id: "run_approving_1", only_approving: true },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async (url) => {
+        cancelUrl = url;
+        return mockResponse({ run_id: "run_approving_1", status: "cancelled", done: true });
+      },
+    }
+  );
+  assert.equal(cancelRes.ok, true);
+  assert.equal(cancelUrl, "https://api.apiclay.com/v1/api/apiclay/runs/run_approving_1?only_approving=true");
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "plugin.json"), "utf8"));
+  assert.equal("only_approving" in manifest.server_actions.manage_async_runs.fields, true);
 });

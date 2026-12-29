@@ -24,9 +24,18 @@ export async function createApi(properties = {}, context = {}) {
       properties.is_active !== undefined && properties.is_active !== null && properties.is_active !== "";
     const hasPayloadActive =
       payload.is_active !== undefined && payload.is_active !== null && payload.is_active !== "";
-    const activeVal = hasExplicitActive ? properties.is_active : hasPayloadActive ? payload.is_active : undefined;
-    if (activeVal !== undefined && typeof activeVal !== "boolean") {
-      throw new TypeError("is_active must be a boolean (true to publish, false for draft)");
+    const rawActiveVal = hasExplicitActive ? properties.is_active : hasPayloadActive ? payload.is_active : undefined;
+    let activeVal;
+    if (rawActiveVal !== undefined) {
+      if (typeof rawActiveVal === "boolean") {
+        activeVal = rawActiveVal;
+      } else if (typeof rawActiveVal === "string" && rawActiveVal.trim().toLowerCase() === "true") {
+        activeVal = true;
+      } else if (typeof rawActiveVal === "string" && rawActiveVal.trim().toLowerCase() === "false") {
+        activeVal = false;
+      } else {
+        throw new TypeError("is_active must be a boolean (true to publish, false for draft)");
+      }
     }
 
     const body = { ...payload };
@@ -50,11 +59,16 @@ export async function createApi(properties = {}, context = {}) {
     }
 
     const data = res.data && typeof res.data === "object" ? res.data : {};
+    const merged = {
+      ...(rawStatus ? { status: rawStatus } : {}),
+      ...(activeVal !== undefined ? { is_active: activeVal } : {}),
+      ...data,
+    };
     return {
       ok: true,
       status: res.status,
-      username: String(data.username || data.company?.username || ""),
-      result_json: JSON.stringify(data),
+      username: String(merged.username || merged.company?.username || ""),
+      result_json: JSON.stringify(merged),
       error_code: "",
       error_message: "",
     };

@@ -6,7 +6,7 @@
 
 import { callBridgeRest } from "./shared.js";
 
-export async function pricingCatalog(_properties = {}, context = {}) {
+export async function pricingCatalog(properties = {}, context = {}) {
   try {
     const res = await callBridgeRest({
       context,
@@ -23,10 +23,22 @@ export async function pricingCatalog(_properties = {}, context = {}) {
       };
     }
 
+    let data = res.data;
+    const country = String(properties.country || "").trim().toUpperCase();
+    if (country && data && typeof data === "object" && Array.isArray(data.options)) {
+      data = {
+        ...data,
+        options: data.options.filter((opt) => {
+          const optCountry = String(opt?.country || "").trim().toUpperCase();
+          return optCountry === "" || optCountry === country;
+        }),
+      };
+    }
+
     return {
       ok: true,
       status: res.status,
-      catalog_json: typeof res.data === "string" ? res.data : JSON.stringify(res.data || {}),
+      catalog_json: typeof data === "string" ? data : JSON.stringify(data || {}),
       error_code: "",
       error_message: "",
     };

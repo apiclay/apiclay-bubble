@@ -7,6 +7,7 @@ Maintained by **ApiClay Team** ([https://apiclay.com](https://apiclay.com)).
 1. **Bubble Server-Side Actions (`actions/*.js`)**:
    - Executes on Bubble's backend using your encrypted private `ApiClay API Key` (`apiclay_...`, configured in the Bubble Plugins tab) to call ApiClay (`https://api.apiclay.com/v1/api/...`, `/v1/catalog/*`, `/v1/account/status`, `/v1/pricing/catalog`, `/v1/monitors`, `/v1/websets`, `/v1/import`, `/v1/apis`, and `/v1/mcp`).
    - Route parameters, request bodies, and extraction target URLs are forwarded by ApiClay to the upstream API provider or public web page requested by your workflow.
+   - Optional private own-proxy keys (`ApiClay Proxy Host`, `ApiClay Proxy Username`, `ApiClay Proxy Password`) stay encrypted on Bubble's backend, are only forwarded over HTTPS to ApiClay when own-proxy routing is enabled for a matching proxy host, and are never transmitted to visitor browsers.
    - Your private `ApiClay API Key` is never transmitted to visitor browsers.
 
 2. **Browser-Safe Client App Element (`actions/apiclay_client_app.js`)**:

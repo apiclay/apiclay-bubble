@@ -29,7 +29,7 @@ function trigger(instance, eventName) {
 
 function formatClientError(err) {
   const code = err?.code || "API_ERROR";
-  if (code === "INSUFFICIENT_BALANCE") {
+  if (code === "INSUFFICIENT_BALANCE" || code === "APP_PAUSED" || code === "ACCOUNT_INACTIVE") {
     return { code, message: "Service temporarily unavailable." };
   }
   if (code === "RATE_LIMIT_REACHED") {
@@ -191,7 +191,20 @@ export async function extractUrlClient(instance, properties = {}, context = {}) 
     return { ok: false, error: formatted };
   }
 
-  const urls = parseOptionalJson(properties.urls_json, "urls_json");
+  let urls = null;
+  try {
+    urls = parseOptionalJson(properties.urls_json, "urls_json");
+  } catch (err) {
+    const formatted = {
+      code: "INVALID_INPUT",
+      message: err?.message || "urls_json must be a valid JSON array",
+    };
+    publish(instance, "status", "error");
+    publish(instance, "error_code", formatted.code);
+    publish(instance, "error_message", formatted.message);
+    trigger(instance, "error_occurred");
+    return { ok: false, error: formatted };
+  }
   const params = Array.isArray(urls) && urls.length > 0 ? { urls } : { url: String(properties.url || "").trim() };
   if (!params.urls && !params.url) {
     const formatted = { code: "INVALID_INPUT", message: "Provide url or urls_json to extract" };

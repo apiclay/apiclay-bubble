@@ -1,10 +1,26 @@
 /**
  * Bubble Server-Side Action: manage_monitors
  * Calls ApiClay's Monitors REST endpoints (`/v1/monitors...`).
- * Supports: list, get, create, update, delete, run, deliveries.
+ * Supports: list, get, create, update (full JSON or active-only toggle), delete, run, deliveries.
  */
 
-import { callBridgeRest, parseOptionalJson, validateBridgeId, validatePathSegment } from "./shared.js";
+import {
+  callBridgeRest,
+  parseOptionalJson,
+  stripMonitorReadOnlyFields,
+  validateBridgeId,
+  validatePathSegment,
+  withIsoDates,
+} from "./shared.js";
+
+function parseOptionalBool(raw, label) {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "boolean") return raw;
+  const s = String(raw).trim().toLowerCase();
+  if (s === "true") return true;
+  if (s === "false") return false;
+  throw new TypeError(`${label} must be true or false`);
+}
 
 export async function manageMonitors(properties = {}, context = {}) {
   try {
@@ -20,9 +36,9 @@ export async function manageMonitors(properties = {}, context = {}) {
     } else if (op === "create") {
       method = "POST";
       path = "/v1/monitors";
-      const payload = parseOptionalJson(properties.payload_json, "payload_json");
+      const payload = parseOptionalJson(properties.payload_json, "Monitor payload (JSON)");
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-        throw new TypeError("payload_json must be a JSON object describing the monitor");
+        throw new TypeError("Monitor payload (JSON) must be a JSON object describing the monitor");
       }
       body = payload;
     } else {
@@ -33,11 +49,30 @@ export async function manageMonitors(properties = {}, context = {}) {
       } else if (op === "update") {
         method = "PUT";
         path = `/v1/monitors/${id}`;
-        const payload = parseOptionalJson(properties.payload_json, "payload_json");
-        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-          throw new TypeError("payload_json must be a JSON object describing the updated monitor");
+        const active = parseOptionalBool(properties.active, "Active");
+        let payload = parseOptionalJson(properties.payload_json, "Monitor payload (JSON)");
+        if (payload !== null && (typeof payload !== "object" || Array.isArray(payload))) {
+          throw new TypeError("Monitor payload (JSON) must be a JSON object");
         }
-        body = payload;
+        if (!payload && active === undefined) {
+          throw new TypeError('Set "Active" (true/false) or provide "Monitor payload (JSON)" to update');
+        }
+        if (!payload) {
+          const existing = await callBridgeRest({ context, method: "GET", path });
+          if (!existing.ok) {
+            return {
+              ok: false,
+              status: existing.status,
+              monitor_id: id,
+              result_json: existing.data ? JSON.stringify(existing.data) : "{}",
+              error_code: existing.error_code,
+              error_message: existing.error_message,
+            };
+          }
+          const mon = existing.data?.monitor || existing.data || {};
+          payload = stripMonitorReadOnlyFields(mon);
+        }
+        body = active === undefined ? payload : { ...payload, active };
       } else if (op === "delete") {
         method = "DELETE";
         path = `/v1/monitors/${id}`;
@@ -47,10 +82,10 @@ export async function manageMonitors(properties = {}, context = {}) {
       } else {
         method = "POST";
         path = `/v1/monitors/${id}/${op}`;
-        const payload = parseOptionalJson(properties.payload_json, "payload_json");
+        const payload = parseOptionalJson(properties.payload_json, "Monitor payload (JSON)");
         if (payload !== null) {
           if (typeof payload !== "object" || Array.isArray(payload)) {
-            throw new TypeError("payload_json must be a JSON object");
+            throw new TypeError("Monitor payload (JSON) must be a JSON object");
           }
           body = payload;
         }
@@ -69,12 +104,20 @@ export async function manageMonitors(properties = {}, context = {}) {
       };
     }
 
-    const monitorId = String(res.data?.id || res.data?.monitor?.id || properties.monitor_id || "");
+    const formatted = res.data && typeof res.data === "object" ? withIsoDates(res.data) : res.data;
+    const monitorId = String(
+      formatted?.monitor_id ||
+        formatted?.monitor?.monitor_id ||
+        formatted?.id ||
+        formatted?.monitor?.id ||
+        properties.monitor_id ||
+        ""
+    );
     return {
       ok: true,
       status: res.status,
       monitor_id: monitorId,
-      result_json: typeof res.data === "string" ? res.data : JSON.stringify(res.data || {}),
+      result_json: typeof formatted === "string" ? formatted : JSON.stringify(formatted || {}),
       error_code: "",
       error_message: "",
     };
