@@ -45,13 +45,24 @@ function formatClientError(err) {
   return { code, message: err?.message || "ApiClay client call failed." };
 }
 
-function ensureClient(instance, context) {
+// html_header.html starts loading the SDK and keeps the promise in window.apiClayWebSdk.
+async function ensureClient(instance, context) {
   if (instance.data?.client) return instance.data.client;
   if (context?.client) {
     instance.data.client = context.client;
     return context.client;
   }
-  throw new Error("ApiClay Client App element requires an @apiclay/web ApiClayClient instance");
+  if (!globalThis.apiClayWebSdk) {
+    throw new Error("The ApiClay browser code is missing. Add the ApiClay HTML header to the plugin's Shared tab.");
+  }
+  let sdk;
+  try {
+    sdk = await globalThis.apiClayWebSdk;
+  } catch {
+    throw new Error("The ApiClay browser code could not load. Check your connection and reload the page.");
+  }
+  if (!instance.data.client) instance.data.client = new sdk.ApiClayClient();
+  return instance.data.client;
 }
 
 /**
@@ -62,6 +73,8 @@ export function initialize(instance, context = {}) {
   instance.data.initialized = false;
   instance.data.activeAppId = "";
   instance.data.client = context?.client || null;
+  instance.data.autoLoadKey = "";
+  instance.data.lastResult = undefined;
   publish(instance, "is_loading", false);
   publish(instance, "status", "idle");
   publish(instance, "data_json", "");
@@ -75,13 +88,17 @@ export function initialize(instance, context = {}) {
  */
 export async function update(instance, properties = {}, context = {}) {
   instance.data = instance.data || {};
+  let startDone;
+  instance.data.starting = new Promise((resolve) => {
+    startDone = resolve;
+  });
   try {
     const cleanAppId = validatePublicAppId(properties.app_id);
     const baseUrl = validateBaseUrl(
       context?.keys?.["ApiClay Base URL"] || properties.base_url || DEFAULT_BASE_URL,
       Boolean(context?.allowInsecureHttp)
     );
-    const client = ensureClient(instance, context);
+    const client = await ensureClient(instance, context);
 
     if (instance.data.activeAppId !== cleanAppId || !instance.data.initialized) {
       client.start({
@@ -95,8 +112,27 @@ export async function update(instance, properties = {}, context = {}) {
       instance.data.activeAppId = cleanAppId;
       instance.data.initialized = true;
     }
+    startDone();
 
     if (properties.auto_load && properties.route) {
+      // Bubble runs update() on every change on the page. Only a change of the request itself is a new paid call.
+      const autoLoadKey = JSON.stringify([
+        cleanAppId,
+        baseUrl,
+        properties.route,
+        properties.method || "GET",
+        properties.params_json || "",
+      ]);
+      const itemsPath = properties.items_path || "";
+      if (instance.data.autoLoadKey === autoLoadKey) {
+        if (instance.data.autoLoadItemsPath !== itemsPath && instance.data.lastResult !== undefined) {
+          instance.data.autoLoadItemsPath = itemsPath;
+          publish(instance, "items_json", JSON.stringify(pickItems(instance.data.lastResult, itemsPath)));
+        }
+        return { ok: true };
+      }
+      instance.data.autoLoadKey = autoLoadKey;
+      instance.data.autoLoadItemsPath = itemsPath;
       return await callRoute(
         instance,
         {
@@ -117,7 +153,22 @@ export async function update(instance, properties = {}, context = {}) {
     publish(instance, "error_message", formatted.message);
     trigger(instance, "error_occurred");
     return { ok: false, error: formatted };
+  } finally {
+    startDone();
   }
+}
+
+function pickItems(result, itemsPath) {
+  if (itemsPath && result && typeof result === "object") {
+    const target = extractByPath(result, itemsPath);
+    return Array.isArray(target) ? target : target != null ? [target] : [];
+  }
+  if (Array.isArray(result)) return result;
+  if (result && typeof result === "object") {
+    const candidate = ["items", "results", "data", "records"].find((k) => Array.isArray(result[k]));
+    return candidate ? result[candidate] : [result];
+  }
+  return [];
 }
 
 /**
@@ -130,10 +181,12 @@ export async function callRoute(instance, properties = {}, context = {}) {
   publish(instance, "error_message", "");
 
   try {
+    // A workflow can run right after page load, while the SDK is still loading.
+    await instance?.data?.starting;
     if (!instance?.data?.initialized) {
       throw new Error("ApiClay Client App element is not initialized with a valid public app_... ID");
     }
-    const client = ensureClient(instance, context);
+    const client = await ensureClient(instance, context);
     const cleanRoute = validateRoute(properties.route);
     const cleanMethod = validateMethod(properties.method || "GET");
     const params = parseOptionalJson(properties.params_json, "params_json") || {};
@@ -141,16 +194,8 @@ export async function callRoute(instance, properties = {}, context = {}) {
     const result = await client.call(cleanRoute, params, { method: cleanMethod });
     const dataJson = typeof result === "string" ? result : JSON.stringify(result);
 
-    let items = [];
-    if (properties.items_path && result && typeof result === "object") {
-      const target = extractByPath(result, properties.items_path);
-      items = Array.isArray(target) ? target : target != null ? [target] : [];
-    } else if (Array.isArray(result)) {
-      items = result;
-    } else if (result && typeof result === "object") {
-      const candidate = ["items", "results", "data", "records"].find((k) => Array.isArray(result[k]));
-      items = candidate ? result[candidate] : [result];
-    }
+    const items = pickItems(result, properties.items_path);
+    instance.data.lastResult = result;
 
     publish(instance, "data_json", dataJson);
     publish(instance, "items_json", JSON.stringify(items));

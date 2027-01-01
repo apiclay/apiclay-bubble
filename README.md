@@ -1,12 +1,12 @@
 # ApiClay Plugin for Bubble.io: External API Connector, Web Scraping, and Client Apps
 
-Connect Bubble.io apps to 1,500+ APIs and HTML-to-Markdown scraping via encrypted Server-Side Actions and a browser-safe Client App element.
+Connect Bubble.io apps to APIs and HTML-to-Markdown scraping via encrypted Server-Side Actions and a browser-safe Client App element.
 
 ## Why Use ApiClay with Bubble.io
 
 Configuring dozens of separate calls in Bubble's API Connector quickly becomes hard to maintain, especially when each vendor uses different authentication, rate limits, and billing rules. ApiClay brings discovery, execution, web scraping, and browser-direct calls into one Bubble plugin:
 
-- **One private key for 1,500+ APIs**: Store a single `ApiClay API Key` in Bubble's private plugin keys and call any marketplace route with automatic refunds when upstream calls fail.
+- **One private key for every API**: Store a single `ApiClay API Key` in Bubble's private plugin keys and call any marketplace route with automatic refunds when upstream calls fail.
 - **Free API catalog discovery inside Bubble**: Search marketplace APIs and inspect route schemas through ApiClay's `/v1/catalog/*` REST endpoints (`GET /v1/catalog/search` and `GET /v1/catalog/<vendor>`) at zero credit cost.
 - **Built-in URL extraction**: Scrape public web pages into Markdown, `page_json`, plain text, or links via `/v1/api/apiclay/extract`, with single-URL `GET`, batch `POST` NDJSON, a built-in US residential proxy default, and optional private own-proxy credentials.
 - **Fast browser-side calls with no secret keys**: Use the `apiclay_client_app` element with a public `app_...` Client App ID to fetch live vendor data directly from visitor browsers without burning Bubble server-side workflow units.
@@ -136,11 +136,11 @@ const batch = await extractUrl(
 );
 ```
 
-For `extract_url`, leaving `proxy_config_json` blank automatically uses ApiClay's US residential proxy default (`{"apiclay":"residential","country":"US","cap_bytes":2000000}`), or set `use_own_proxy: true` to use your saved private proxy keys. The `extract_cost` return value reports the `X-ApiClay-Extract-Cost` header when returned by the gateway. For slow JavaScript scrapes or large batches that may exceed Bubble's 30-second SSA timeout, set `async_mode: true` on `call_api` or create a Webset via `manage_websets`.
+For `extract_url`, leaving `proxy_config_json` blank automatically uses ApiClay's US residential proxy default (`{"apiclay":"residential","country":"US","cap_bytes":2000000}`), or set `use_own_proxy: true` to use your saved private proxy keys. If the answer is a file, `extract_url` returns it like `call_api` does: `is_binary: true`, `content_type`, and `file_base64`. The `extract_cost` return value reports the `X-ApiClay-Extract-Cost` header when returned by the gateway. For slow JavaScript scrapes or large batches that may exceed Bubble's 30-second SSA timeout, set `async_mode: true` on `call_api` or create a Webset via `manage_websets`.
 
 For `call_api`, non-text responses such as `screenshot`, `screenshot_full`, `pdf`, or binary vendor files are returned safely with `is_binary: true`, `content_type`, and `file_base64` (capped at 2 MiB inline to stay safely within Bubble's 6 MB Lambda SSA payload ceiling, never corrupted by UTF-8 decoding). All SSA HTTP requests enforce a 25-second timeout so Bubble workflows receive structured `REQUEST_TIMEOUT` results rather than silent 30-second SSA kills. Sending a non-empty `body_json` with `GET` or `HEAD` returns a clear validation error instead of silently dropping the body.
 
-For `manage_monitors`, pass `operation: "update"` with `active: true` or `active: false` (leaving `payload_json` empty) to pause or resume a monitor without overwriting its schedule, target, or webhook settings. For `manage_websets`, `export_csv` and `export_jsonl` return a temporary presigned download URL in `export_url` (or `retry_after` seconds while the export is preparing), and Unix-second `*_at` timestamps in account, monitor, and webset metadata are converted to ISO 8601 strings automatically.
+For `manage_monitors`, pass `operation: "update"` with `active: true` or `active: false` (leaving `payload_json` empty) to pause or resume a monitor without overwriting its schedule, target, or webhook settings. With `payload_json`, write only the parts you change (for example `{"name":"New name"}`); every other part, and the webhook signing secret, stays as it is. For `manage_websets`, `export_csv` and `export_jsonl` return a temporary presigned download URL in `export_url` (or `retry_after` seconds while the export is preparing), and Unix-second `*_at` timestamps in account, monitor, and webset metadata are converted to ISO 8601 strings automatically.
 
 For `create_client_app`, `add_client_app`, and `update_client_app`, `web_origins_json` and `remove_web_origins_json` accept either a JSON array or a simple newline/comma-separated list of HTTPS origins.
 
@@ -214,6 +214,25 @@ Or run tests directly with Node:
 ```bash
 node --test ./test/*.test.js
 ```
+
+### Paste the Code into Bubble's Plugin Editor
+
+Bubble's code boxes take one complete function and cannot import files. Build those functions from `actions/` with:
+
+```bash
+npm run build
+```
+
+Then copy from `dist/` (change `actions/` and build again, never edit `dist/`):
+
+| File in `dist/` | Where it goes in the plugin editor |
+|---|---|
+| `html_header.html` | **Shared** tab, **HTML header**. Loads the ApiClay web SDK (`@apiclay/web` 1.0.3) for the page element. |
+| `server_actions/<name>.js` | The code box of the server-side action with that name. Set **Bubble plugin API version** to 4. |
+| `elements/apiclay_client_app/initialize.js` and `update.js` | The element's `initialize` and `update` code boxes. |
+| `elements/apiclay_client_app/call_route.js` and `extract_url.js` | The code boxes of the element's two actions. |
+
+Create the fields, return values, states, and events with the names listed in `plugin.json`.
 
 ## Resources and License
 

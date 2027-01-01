@@ -50,29 +50,33 @@ export async function manageMonitors(properties = {}, context = {}) {
         method = "PUT";
         path = `/v1/monitors/${id}`;
         const active = parseOptionalBool(properties.active, "Active");
-        let payload = parseOptionalJson(properties.payload_json, "Monitor payload (JSON)");
+        const payload = parseOptionalJson(properties.payload_json, "Monitor payload (JSON)");
         if (payload !== null && (typeof payload !== "object" || Array.isArray(payload))) {
           throw new TypeError("Monitor payload (JSON) must be a JSON object");
         }
         if (!payload && active === undefined) {
           throw new TypeError('Set "Active" (true/false) or provide "Monitor payload (JSON)" to update');
         }
-        if (!payload) {
-          const existing = await callBridgeRest({ context, method: "GET", path });
-          if (!existing.ok) {
-            return {
-              ok: false,
-              status: existing.status,
-              monitor_id: id,
-              result_json: existing.data ? JSON.stringify(existing.data) : "{}",
-              error_code: existing.error_code,
-              error_message: existing.error_message,
-            };
-          }
-          const mon = existing.data?.monitor || existing.data || {};
-          payload = stripMonitorReadOnlyFields(mon);
+        // The API replaces the whole monitor, so read it first and send it back with the changes.
+        // The signing secret is never returned; left out, the stored one stays.
+        const existing = await callBridgeRest({ context, method: "GET", path });
+        if (!existing.ok) {
+          return {
+            ok: false,
+            status: existing.status,
+            monitor_id: id,
+            result_json: existing.data ? JSON.stringify(existing.data) : "{}",
+            error_code: existing.error_code,
+            error_message: existing.error_message,
+          };
         }
-        body = active === undefined ? payload : { ...payload, active };
+        const mon = existing.data?.monitor || existing.data || {};
+        body = { ...stripMonitorReadOnlyFields(mon), ...stripMonitorReadOnlyFields(payload) };
+        if (active !== undefined) body.active = active;
+        // "get" shows run_at as a date text; the API takes Unix seconds.
+        if (typeof body.schedule?.run_at === "string" && !Number.isNaN(Date.parse(body.schedule.run_at))) {
+          body.schedule = { ...body.schedule, run_at: Date.parse(body.schedule.run_at) / 1000 };
+        }
       } else if (op === "delete") {
         method = "DELETE";
         path = `/v1/monitors/${id}`;

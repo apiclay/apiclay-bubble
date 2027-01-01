@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { searchApis } from "../actions/search_apis.js";
@@ -30,6 +32,7 @@ import {
   initialize,
   update,
 } from "../actions/apiclay_client_app.js";
+import { buildAll } from "../scripts/build.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function loadApiClayClient() {
@@ -951,6 +954,19 @@ test("ApiClay /v1/ REST API SSAs cover account_status, pricing_catalog, manage_m
   assert.equal(JSON.parse(fetchedMon.result_json).target.created_at, 1735300000);
 
   assert.equal((await manageMonitors({ operation: "update", monitor_id: "mon789", payload_json: '{"name":"Price Watch 2"}' }, context)).ok, true);
+  // Only the named part changes; the rest goes back as it was, without a secret
+  const renamed = seen[seen.length - 1].body;
+  assert.equal(renamed.name, "Price Watch 2");
+  assert.equal(renamed.active, true);
+  assert.equal(renamed.schedule, "0 * * * *");
+  assert.deepEqual(renamed.webhook, { url: "https://hook.example.com" });
+  assert.equal(renamed.target.vendor, "recipeapi");
+  assert.equal("state" in renamed, false);
+  await manageMonitors(
+    { operation: "update", monitor_id: "mon789", payload_json: '{"schedule":{"kind":"once_at","run_at":"2027-01-01T00:00:00.000Z"}}' },
+    context
+  );
+  assert.equal(seen[seen.length - 1].body.schedule.run_at, 1798761600);
   assert.equal((await manageMonitors({ operation: "run", monitor_id: "mon789" }, context)).ok, true);
   assert.equal((await manageMonitors({ operation: "deliveries", monitor_id: "mon789" }, context)).ok, true);
   assert.equal((await manageMonitors({ operation: "delete", monitor_id: "mon789" }, context)).ok, true);
@@ -1247,4 +1263,202 @@ test("Bubble Round-2 regressions: chunked binary stream cap, body-read timeout, 
   assert.equal(cancelUrl, "https://api.apiclay.com/v1/api/apiclay/runs/run_approving_1?only_approving=true");
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "plugin.json"), "utf8"));
   assert.equal("only_approving" in manifest.server_actions.manage_async_runs.fields, true);
+
+  // 9. /extract SOURCE_UNAVAILABLE (401/402/403/429) attributed to upstream; non-429 405/413 POLICY_LIMIT_EXCEEDED not misclassified as rate limit; genuine ApiClay 403/429 attributed to ApiClay
+  for (const st of [401, 402, 403, 429]) {
+    const singleErr = await extractUrl(
+      { url: "https://target.example.com/page" },
+      {
+        keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+        fetchImpl: async () =>
+          mockResponse({ error: "SOURCE_UNAVAILABLE", code: "SOURCE_UNAVAILABLE", message: `Upstream answered HTTP ${st}` }, st),
+      }
+    );
+    assert.equal(singleErr.ok, false);
+    assert.equal(singleErr.error_code, "SOURCE_UNAVAILABLE");
+    assert.match(singleErr.error_message, /called API/i);
+    assert.doesNotMatch(singleErr.error_message, /ApiClay refused|ApiClay rejected|ApiClay credit|ApiClay rate limit/i);
+
+    const batchErr = await extractUrl(
+      { urls_json: '["https://target.example.com/a","https://target.example.com/b"]' },
+      {
+        keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+        fetchImpl: async () =>
+          mockResponse({ error: "SOURCE_UNAVAILABLE", code: "SOURCE_UNAVAILABLE", message: `Upstream answered HTTP ${st}` }, st),
+      }
+    );
+    assert.equal(batchErr.ok, false);
+    assert.equal(batchErr.error_code, "SOURCE_UNAVAILABLE");
+    assert.match(batchErr.error_message, /called API/i);
+  }
+
+  for (const [st, msg] of [[405, "Method not allowed"], [413, "Payload too large"]]) {
+    const non429Policy = await callApi(
+      { vendor: "acme", path: "upload", method: "POST", body_json: '{"a":1}' },
+      {
+        keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+        fetchImpl: async () =>
+          mockResponse({ error: "POLICY_LIMIT_EXCEEDED", code: "POLICY_LIMIT_EXCEEDED", message: msg }, st),
+      }
+    );
+    assert.equal(non429Policy.ok, false);
+    assert.equal(non429Policy.status, st);
+    assert.equal(non429Policy.error_code, "POLICY_LIMIT_EXCEEDED");
+    assert.equal(non429Policy.error_message, msg);
+  }
+
+  const apiclay429Policy = await extractUrl(
+    { url: "https://target.example.com/page" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async () =>
+        mockResponse({ error: "POLICY_LIMIT_EXCEEDED", code: "POLICY_LIMIT_EXCEEDED", message: "Too many extracts" }, 429),
+    }
+  );
+  assert.equal(apiclay429Policy.ok, false);
+  assert.equal(apiclay429Policy.error_code, "POLICY_LIMIT_EXCEEDED");
+  assert.match(apiclay429Policy.error_message, /ApiClay rate limit/i);
+
+  const apiclay403Domain = await extractUrl(
+    { url: "https://blocked.example.com/page" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async () =>
+        mockResponse({ error: "DOMAIN_NOT_ALLOWED", code: "DOMAIN_NOT_ALLOWED", message: "Domain blocked by policy" }, 403),
+    }
+  );
+  assert.equal(apiclay403Domain.ok, false);
+  assert.equal(apiclay403Domain.error_code, "DOMAIN_NOT_ALLOWED");
+  assert.match(apiclay403Domain.error_message, /ApiClay refused/i);
+
+  const apiclay403Auth = await extractUrl(
+    { url: "https://target.example.com/page" },
+    {
+      keys: { "ApiClay API Key": "apiclay_bubble_r2" },
+      fetchImpl: async () =>
+        mockResponse({ error: "AUTH_FAILED", code: "AUTH_FAILED", message: "Invalid key" }, 403),
+    }
+  );
+  assert.equal(apiclay403Auth.ok, false);
+  assert.equal(apiclay403Auth.error_code, "AUTH_FAILED");
+  assert.match(apiclay403Auth.error_message, /ApiClay rejected/i);
+});
+
+test("auto_load calls only when the request changes, not on every Bubble update", async () => {
+  const inst = makeBubbleInstance();
+  let calls = 0;
+  const client = { start() {}, stop() {}, async call() { calls++; return { results: [{ n: calls }], other: [{ o: calls }] }; } };
+  const props = { app_id: "app_bubble_live_1", route: "recipeapi/search", params_json: '{"q":"a"}', items_path: "results", auto_load: true };
+  initialize(inst, { client });
+  await update(inst, props, { client });
+  await Promise.all([update(inst, props, { client }), update(inst, { ...props }, { client })]);
+  assert.equal(calls, 1);
+
+  await update(inst, { ...props, items_path: "other" }, { client });
+  assert.equal(calls, 1);
+  assert.deepEqual(JSON.parse(inst.states.items_json), [{ o: 1 }]);
+
+  await update(inst, { ...props, params_json: '{"q":"b"}' }, { client });
+  assert.equal(calls, 2);
+  await callRoute(inst, { route: "recipeapi/search" }, { client });
+  assert.equal(calls, 3);
+});
+
+test("extract_url returns a binary answer as a file instead of broken text", async () => {
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00, 0xfe]);
+  const context = {
+    keys: { "ApiClay API Key": "apiclay_test" },
+    fetchImpl: async () => mockResponse(bytes, 200, { "content-type": "image/png", "x-apiclay-extract-cost": "0.01" }),
+  };
+  const res = await extractUrl({ url: "https://example.com/a.png" }, context);
+  assert.equal(res.ok, true);
+  assert.equal(res.is_binary, true);
+  assert.equal(res.content_type, "image/png");
+  assert.equal(res.content, "");
+  assert.equal(res.extract_cost, "0.01");
+  assert.deepEqual(Buffer.from(res.file_base64, "base64"), bytes);
+
+  context.fetchImpl = async () => mockResponse(Buffer.alloc(2 * 1024 * 1024 + 1), 200, { "content-type": "application/pdf" });
+  const big = await extractUrl({ url: "https://example.com/a.pdf" }, context);
+  assert.equal(big.ok, false);
+  assert.equal(big.error_code, "BINARY_TOO_LARGE");
+});
+
+function compile(code, globals = {}) {
+  return vm.runInNewContext(`(${code})`, { URL, URLSearchParams, Buffer, AbortController, setTimeout, clearTimeout, console, ...globals });
+}
+
+test("build writes one complete function per Bubble code box, and each runs without imports", async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "plugin.json"), "utf8"));
+  const files = buildAll();
+  const sharedNames = fs
+    .readFileSync(path.join(__dirname, "..", "actions", "shared.js"), "utf8")
+    .match(/^(?:export )?(?:async )?(?:function|const) [A-Za-z0-9_$]+/gm)
+    .map((line) => line.split(" ").at(-1));
+
+  for (const [name, code] of Object.entries(files)) {
+    if (!name.endsWith(".js")) continue;
+    assert.doesNotMatch(code, /^\s*(import|export) /m, name);
+    for (const shared of sharedNames) {
+      if (new RegExp(`\\b${shared}\\b`).test(code)) {
+        assert.match(code, new RegExp(`^(async )?(function|const) ${shared}\\b`, "m"), `${name} lacks ${shared}`);
+      }
+    }
+  }
+
+  const inputs = {
+    query: "recipe", vendor: "recipeapi", path: "search", method: "GET", url: "https://example.com", app_id: "app_demo", name: "Demo",
+    routes_json: '[{"vendor":"recipeapi","method":"GET","path":"search"}]', web_origins_json: "https://example.com", content: "curl https://example.com",
+    payload_json: '{"datasource_type":"custom_http_api"}', is_active: false, paused: true, run_id: "run_1", request_id: "",
+  };
+  for (const [name, action] of Object.entries(manifest.server_actions)) {
+    let calls = 0;
+    const fetch = async () => {
+      calls++;
+      return mockResponse({ jsonrpc: "2.0", id: 1, result: { structuredContent: {}, content: [] } });
+    };
+    const run = compile(files[`server_actions/${name}.js`], { fetch, require: createRequire(import.meta.url) });
+    const out = await run(inputs, { keys: { "ApiClay API Key": "apiclay_test" } });
+    assert.doesNotMatch(String(out.error_message), /is not defined/, name);
+    assert.ok(calls > 0, `${name} reached the network: ${out.error_message}`);
+    assert.deepEqual(Object.keys(out).filter((key) => !(key in action.return_values)), [], `${name} returns only declared values`);
+  }
+});
+
+test("built element loads the SDK from the header, and a workflow action waits for it", async () => {
+  const files = buildAll();
+  const header = files["html_header.html"];
+  const sdkPkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+  assert.ok(header.includes(`/@apiclay/web@${sdkPkg.dependencies["@apiclay/web"].replace("^", "")}/index.js`));
+
+  let sdkLoaded;
+  const routes = [];
+  class FakeClient {
+    start({ appId }) {
+      this.appId = appId;
+    }
+    async call(route) {
+      routes.push(`${this.appId}:${route}`);
+      return { results: [{ route }] };
+    }
+  }
+  const globals = { apiClayWebSdk: new Promise((resolve) => (sdkLoaded = () => resolve({ ApiClayClient: FakeClient }))) };
+  const element = (name, extra = globals) => compile(files[`elements/apiclay_client_app/${name}.js`], extra);
+
+  const inst = makeBubbleInstance();
+  const props = { app_id: "app_live_1", route: "recipeapi/search", method: "GET", items_path: "results", auto_load: false };
+  element("initialize")(inst, {});
+  element("update")(inst, props, {});
+  element("call_route")(inst, { route: "recipeapi/other" }, {});
+  element("extract_url")(inst, { route: "myscraper/extract", url: "https://example.com" }, {});
+  sdkLoaded();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(routes, ["app_live_1:recipeapi/other", "app_live_1:myscraper/extract"]);
+  assert.equal(inst.states.status, "ready");
+
+  const bare = makeBubbleInstance();
+  element("initialize", {})(bare, {});
+  element("update", {})(bare, props, {});
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.match(bare.states.error_message, /HTML header/);
 });

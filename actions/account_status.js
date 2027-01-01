@@ -1,7 +1,7 @@
 /**
  * Bubble Server-Side Action: account_status
  * Calls ApiClay's `/v1/account/status` REST endpoint (`GET https://api.apiclay.com/v1/account/status`).
- * Free; returns live credit balance, timezone, 30-day totals, and up to 7 days of daily spend.
+ * Free; returns live credit balance, timezone, and up to 7 days of daily spend and totals.
  */
 
 import { callBridgeRest, withIsoDates } from "./shared.js";

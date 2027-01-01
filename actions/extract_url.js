@@ -11,8 +11,11 @@ import {
   DEFAULT_EXTRACT_PROXY,
   getPluginApiKey,
   getPluginBaseUrl,
+  isBinaryContentType,
+  MAX_INLINE_BINARY_BYTES,
   parseNdjson,
   parseOptionalJson,
+  readBoundedBinaryBuffer,
   resolveProxyConfig,
   runTimedFetch,
   validateBrowserEngine,
@@ -91,13 +94,16 @@ export async function extractUrl(properties = {}, context = {}) {
             } catch {
               parsedErr = null;
             }
-            const classified = classifyApiError(res.status, parsedErr, rawText, { isCalledApi: false });
+            const classified = classifyApiError(res.status, parsedErr, rawText, { isCalledApi: true });
             return {
               ok: false,
               status: res.status,
               content: "",
               results_json: "[]",
               extract_cost: extractCost,
+              content_type: String(res.headers?.get?.("content-type") || ""),
+              is_binary: false,
+              file_base64: "",
               error_code: classified.code,
               error_message: classified.message,
             };
@@ -109,6 +115,9 @@ export async function extractUrl(properties = {}, context = {}) {
             content: rawText,
             results_json: JSON.stringify(lines),
             extract_cost: extractCost,
+            content_type: String(res.headers?.get?.("content-type") || ""),
+            is_binary: false,
+            file_base64: "",
             error_code: "",
             error_message: "",
           };
@@ -138,6 +147,25 @@ export async function extractUrl(properties = {}, context = {}) {
         headers,
       },
       async (res) => {
+        const contentType = String(res.headers?.get?.("content-type") || "");
+        if (res.ok && isBinaryContentType(contentType)) {
+          const file = await readBoundedBinaryBuffer(res, MAX_INLINE_BINARY_BYTES);
+          return {
+            ok: !file.tooLarge,
+            status: res.status,
+            content: "",
+            results_json: "{}",
+            extract_cost: String(res.headers?.get?.("x-apiclay-extract-cost") || ""),
+            content_type: contentType,
+            is_binary: true,
+            file_base64: file.tooLarge ? "" : file.buffer.toString("base64"),
+            error_code: file.tooLarge ? "BINARY_TOO_LARGE" : "",
+            error_message: file.tooLarge
+              ? `The file (${file.byteLength} bytes) is larger than the ${MAX_INLINE_BINARY_BYTES} byte limit of this action.`
+              : "",
+          };
+        }
+
         const rawText = typeof res.text === "function" ? await res.text() : "";
         const extractCost = String(res.headers?.get?.("x-apiclay-extract-cost") || "");
         if (!res.ok) {
@@ -147,20 +175,23 @@ export async function extractUrl(properties = {}, context = {}) {
           } catch {
             parsedErr = null;
           }
-          const classified = classifyApiError(res.status, parsedErr, rawText, { isCalledApi: false });
+          const classified = classifyApiError(res.status, parsedErr, rawText, { isCalledApi: true });
           return {
             ok: false,
             status: res.status,
             content: "",
             results_json: "{}",
             extract_cost: extractCost,
+            content_type: contentType,
+            is_binary: false,
+            file_base64: "",
             error_code: classified.code,
             error_message: classified.message,
           };
         }
 
         let resultsJson = "";
-        const ct = String(res.headers?.get?.("content-type") || "").toLowerCase();
+        const ct = contentType.toLowerCase();
         if (ct.includes("json") && rawText.trim()) {
           try {
             JSON.parse(rawText);
@@ -178,6 +209,9 @@ export async function extractUrl(properties = {}, context = {}) {
           content: rawText,
           results_json: resultsJson,
           extract_cost: extractCost,
+          content_type: contentType,
+          is_binary: false,
+          file_base64: "",
           error_code: "",
           error_message: "",
         };
@@ -190,6 +224,9 @@ export async function extractUrl(properties = {}, context = {}) {
       content: "",
       results_json: "{}",
       extract_cost: "",
+      content_type: "",
+      is_binary: false,
+      file_base64: "",
       error_code: err?.code === "REQUEST_TIMEOUT" || err?.code === "REDIRECT_BLOCKED" ? err.code : "INVALID_INPUT",
       error_message: err?.message || "Failed to extract URL with ApiClay",
     };

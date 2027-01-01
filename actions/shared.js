@@ -367,13 +367,22 @@ export function classifyApiError(status, parsed, rawText, { isCalledApi = false 
       message: "ApiClay credit balance exhausted. Top up at https://apiclay.com/dashboard/credits.",
     };
   }
-  if (ownCode === "RATE_LIMIT_REACHED" || ownCode === "POLICY_LIMIT_EXCEEDED" || (!isCalledApi && status === 429)) {
+  if (
+    status === 429 &&
+    (ownCode === "RATE_LIMIT_REACHED" || ownCode === "POLICY_LIMIT_EXCEEDED" || !isCalledApi)
+  ) {
     return {
       code: ownCode || "RATE_LIMIT_REACHED",
       message: "ApiClay rate limit reached. Retry shortly.",
     };
   }
-  if (isCalledApi && (status === 401 || status === 402 || status === 429)) {
+  if (isCalledApi && status === 403 && ownCode && ownCode !== "SOURCE_UNAVAILABLE") {
+    return {
+      code: ownCode,
+      message: `ApiClay refused this request (HTTP 403 ${ownCode}): ${reason}`,
+    };
+  }
+  if (isCalledApi && (status === 401 || status === 402 || status === 403 || status === 429)) {
     const upstreamCode =
       (obj && typeof obj.code === "string" && obj.code) ||
       (nestedErr && typeof nestedErr.code === "string" && nestedErr.code) ||

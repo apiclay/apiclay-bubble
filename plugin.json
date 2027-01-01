@@ -5,7 +5,7 @@
     "support_email": "hello@apiclay.com",
     "support_url": "https://apiclay.com/contact",
     "privacy_policy_url": "https://apiclay.com/privacy",
-    "description": "Connect Bubble.io apps to 1,500+ REST APIs, URL extraction, Monitors, Websets, Automations, Async Runs, Catalog/Account/Pricing REST API, and Client Apps via 18 encrypted Server-Side Actions plus a browser-safe Client App element.",
+    "description": "Connect Bubble.io apps to REST APIs, URL extraction, Monitors, Websets, Automations, Async Runs, Catalog/Account/Pricing REST API, and Client Apps via 18 encrypted Server-Side Actions plus a browser-safe Client App element.",
     "keywords": [
       "apiclay",
       "api connector",
@@ -49,6 +49,7 @@
       "description": "Optional private password for your own proxy. Never sent to user browsers."
     }
   },
+  "html_header": "html_header.html",
   "server_actions": {
     "search_apis": {
       "display": "ApiClay - Search APIs",
@@ -376,6 +377,9 @@
         "content": { "caption": "Extracted content", "value": "text" },
         "results_json": { "caption": "Structured results JSON", "value": "text" },
         "extract_cost": { "caption": "Extract cost (USD)", "value": "text" },
+        "content_type": { "caption": "Response content type", "value": "text" },
+        "is_binary": { "caption": "Is binary file", "value": "boolean" },
+        "file_base64": { "caption": "Binary file (Base64)", "value": "text" },
         "error_code": { "caption": "Error code", "value": "text" },
         "error_message": { "caption": "Error message", "value": "text" }
       }
@@ -660,7 +664,7 @@
           "default_val": "list"
         },
         "monitor_id": { "caption": "Monitor ID (for get/update/delete/run/deliveries)", "editor": "DynamicValue", "value": "text", "optional": true },
-        "payload_json": { "caption": "Monitor JSON body (for create/update; leave empty when toggling active only)", "editor": "DynamicValue", "value": "text", "optional": true },
+        "payload_json": { "caption": "Monitor JSON body (for create/update; an update only needs the parts you change)", "editor": "DynamicValue", "value": "text", "optional": true },
         "active": { "caption": "Active state for update (true to resume, false to pause; preserves other settings)", "editor": "DynamicValue", "value": "boolean", "optional": true }
       },
       "return_values": {
